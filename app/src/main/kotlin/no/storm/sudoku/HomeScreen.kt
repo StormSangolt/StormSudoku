@@ -1,5 +1,6 @@
 package no.storm.sudoku
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
@@ -154,9 +155,23 @@ private fun Title(model: AppModel, modifier: Modifier) {
             if (level == model.suggested) stringResource(R.string.suits_you) else null,
             best?.let { stringResource(R.string.best, time(it)) },
         ).joinToString(" · ")
-        Label(line.ifEmpty { stringResource(R.string.no_rounds) }, Type.body, color = LocalPalette.current.muted, maxLines = 1)
+        Row(Modifier.heightIn(min = 46.dp), verticalAlignment = Alignment.CenterVertically) {
+            Label(
+                line.ifEmpty { stringResource(R.string.no_rounds) }, Type.body, Modifier.weight(1f),
+                LocalPalette.current.muted, maxLines = 2,
+            )
+            if (model.boards.getValue(level.name).hasStarted) Small(R.string.new_board) { model.newBoard(level) }
+            else if (model.canBringBack(level)) Small(R.string.bring_back) { model.bringBack(level) }
+        }
     }
 }
+
+@Composable
+private fun Small(text: Int, onClick: () -> Unit) = Box(
+    Modifier.press(onClick = onClick).background(LocalPalette.current.cell, Soft).heightIn(min = 46.dp)
+        .padding(horizontal = 16.dp),
+    Alignment.Center,
+) { Label(stringResource(text), Type.strong, maxLines = 1) }
 
 @Composable
 private fun Boards(model: AppModel, pager: PagerState, modifier: Modifier) {
@@ -165,6 +180,15 @@ private fun Boards(model: AppModel, pager: PagerState, modifier: Modifier) {
     ) { page ->
         val level = Level.entries[page]
         val game = model.boards.getValue(level.name)
+        // A new board drops into place.
+        val drop = remember { Animatable(1f) }
+        var shown by remember { mutableStateOf(game.id) }
+        LaunchedEffect(game.id) {
+            if (shown == game.id) return@LaunchedEffect
+            shown = game.id
+            drop.snapTo(0.86f)
+            drop.animateTo(1f, spring(0.5f, 500f))
+        }
         val play = stringResource(R.string.play) + ", " + stringResource(level.title)
         Box(Modifier.fillMaxSize().padding(vertical = 8.dp), Alignment.Center) {
             BoardView(
@@ -172,7 +196,7 @@ private fun Boards(model: AppModel, pager: PagerState, modifier: Modifier) {
                 LocalPalette.current.accent,
                 Modifier.graphicsLayer {
                     val away = (pager.currentPage - page + pager.currentPageOffsetFraction).coerceIn(-1f, 1f)
-                    val size = 1f - away.absoluteValue * 0.16f
+                    val size = (1f - away.absoluteValue * 0.16f) * drop.value
                     scaleX = size
                     scaleY = size
                     rotationZ = away * -7f

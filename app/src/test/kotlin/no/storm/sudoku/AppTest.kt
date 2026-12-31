@@ -204,6 +204,30 @@ class AppTest {
         }
     }
 
+    @Test
+    fun `a started board can be swapped and brought back`() {
+        val c = game().open()
+        ui.runOnIdle { model.play(Level.EASY.name) }
+        choose(c)
+        digit(game().solution[c])
+        val old = game()
+        ui.runOnIdle { model.back() }
+        ui.waitForIdle()
+        shot("home_started")
+        tap(R.string.new_board)
+        assertNotEquals(old.id, game().id)
+        tap(R.string.bring_back)
+        assertEquals(old.id, game().id)
+        assertTrue(game().isLocked(c))
+        tap(R.string.new_board)
+        ui.runOnIdle { model.play(Level.EASY.name) }
+        val first = game().open()
+        choose(first)
+        digit(game().solution[first])
+        assertTrue(!model.canBringBack(Level.EASY))
+        assertTrue(model.history.isEmpty())
+    }
+
     private fun assertBoardIsSquare() {
         val name = text(R.string.play) + ", " + text(R.string.level_easy)
         val size = ui.onNode(hasContentDescription(name)).fetchSemanticsNode().size

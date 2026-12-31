@@ -18,6 +18,8 @@
     <string name="best">Beste tid %1$s</string>
     <string name="suits_you">Passer deg nå</string>
     <string name="no_rounds">Ingen runder ennå</string>
+    <string name="new_board">Nytt brett</string>
+    <string name="bring_back">Hent tilbake</string>
     <string name="undo">Angre</string>
     <string name="erase">Slett</string>
     <string name="notes">Notat</string>

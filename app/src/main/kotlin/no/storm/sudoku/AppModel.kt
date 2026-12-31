@@ -143,6 +143,23 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         open(Screen.Play(slot))
     }
 
+    /** Boards swapped out from the front page, kept until the new one is started. */
+    private val replaced = mutableStateMapOf<String, Game>()
+
+    fun canBringBack(level: Level) = level.name in replaced && !boards.getValue(level.name).hasStarted
+
+    fun newBoard(level: Level) {
+        replaced[level.name] = boards.getValue(level.name)
+        boards[level.name] = fresh(level)
+        store.clear(level.name)
+    }
+
+    fun bringBack(level: Level) {
+        val old = replaced.remove(level.name) ?: return
+        boards[level.name] = old
+        store.save(level.name, old)
+    }
+
     fun playAgain(level: Level) {
         homeLevel = level
         homePosition = level.ordinal.toFloat()
@@ -169,6 +186,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         if (before.isSolved) return before
         val after = edit(before.copy(elapsed = clock))
         boards[slot] = after
+        if (after.hasStarted) replaced -= slot
         if (after.limitReached) panel = Panel.Limit
         if (after.isSolved) finish(slot, after) else store.save(slot, after)
         return after

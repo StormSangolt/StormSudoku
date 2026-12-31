@@ -19,6 +19,8 @@
     <string name="best">Best time %1$s</string>
     <string name="suits_you">Your level right now</string>
     <string name="no_rounds">No rounds yet</string>
+    <string name="new_board">New board</string>
+    <string name="bring_back">Bring back</string>
     <string name="undo">Undo</string>
     <string name="erase">Erase</string>
     <string name="notes">Notes</string>
