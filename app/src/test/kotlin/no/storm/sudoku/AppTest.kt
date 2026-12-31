@@ -225,6 +225,18 @@ class AppTest {
     }
 
     @Test
+    fun `a held digit fills the cells that are tapped`() {
+        ui.runOnIdle { model.play(Level.EASY.name) }
+        val d = (1..9).first { game().remaining(it) in 3..7 }
+        ui.onNode(hasContentDescription("$d, ", substring = true) and hasContentDescription("igjen", substring = true))
+            .performSemanticsAction(SemanticsActions.OnLongClick)
+        val cells = (0..80).filter { game().values[it] == 0 && game().solution[it] == d }.take(2)
+        cells.forEach(::choose)
+        assertTrue(cells.all { game().isLocked(it) })
+        shot("held")
+    }
+
+    @Test
     fun `sliding from a cell enters the digit`() {
         ui.runOnIdle { model.play(Level.EASY.name) }
         val c = (36..44).first { game().values[it] == 0 }

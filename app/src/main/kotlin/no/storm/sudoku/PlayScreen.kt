@@ -479,7 +479,8 @@ private fun DigitKey(
             }
             .drawBehind {
                 val r = minOf(this.size.minDimension / 2 - 4.dp.toPx(), 29.dp.toPx())
-                if (held || down) drawCircle(accent.fill, r)
+                // Smaller than the ring, so that the count stays readable while the digit is held.
+                if (held || down) drawCircle(accent.fill, r - 5.dp.toPx())
                 val pen = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round)
                 val box = Size(r * 2, r * 2)
                 val at = Offset(this.size.width / 2 - r, this.size.height / 2 - r)
