@@ -147,7 +147,7 @@ fun BoardView(
     BoxWithConstraints(modifier.aspectRatio(1f).zIndex(if (lens != null) 5f else 0f)) {
         val side = constraints.maxWidth.toFloat()
         val geo = remember(side) { Geometry(side, with(density) { 1.dp.toPx() }) }
-        val digitSize = with(density) { (geo.cell * 0.58f).toSp() }
+        val digitSize = with(density) { (geo.cell * 0.62f).toSp() }
         val noteSize = with(density) { (geo.cell * 0.25f).toSp() }
         val lensSize = with(density) { 26.dp.toSp() }
         fun set(style: androidx.compose.ui.text.TextStyle) =
@@ -241,7 +241,7 @@ fun BoardView(
 }
 
 private class Geometry(side: Float, val hair: Float) {
-    val gap = hair * 5
+    val gap = hair * 4
     val cell = (side - gap * 2) / 9
     val block = cell * 3
     private fun at(i: Int) = i * cell + i / 3 * gap

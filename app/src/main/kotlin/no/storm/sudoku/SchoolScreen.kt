@@ -34,7 +34,7 @@ import no.storm.sudoku.engine.Technique
 @Composable
 fun SchoolScreen(model: AppModel) {
     val palette = LocalPalette.current
-    Page(stringResource(R.string.school), model::back) {
+    Page(stringResource(R.string.school)) {
         Label(
             stringResource(R.string.school_text), modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp),
             color = palette.muted,

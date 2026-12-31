@@ -6,7 +6,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -88,7 +91,7 @@ class AppTest {
     @Test
     fun `a round from first tap to analysis`() {
         shot("home")
-        tap(R.string.play)
+        ui.onAllNodesWithText(text(R.string.play))[0].performClick()
         val first = game().open()
         choose(first)
         digit(game().solution[first])
@@ -174,8 +177,8 @@ class AppTest {
         val bounds = node.fetchSemanticsNode().boundsInRoot
         val density = ui.activity.resources.displayMetrics.density
         val key = 58 * density
-        val side = 377 * density
-        val boardLeft = 8 * density
+        val side = 389 * density
+        val boardLeft = 2 * density
         val left = (bounds.center.x - boardLeft - key * 1.5f).coerceIn(0f, side - key * 3) + boardLeft
         val target = Offset(left + ((d - 1) % 3 + 0.5f) * key, bounds.top - key * 3.3f + ((d - 1) / 3 + 0.5f) * key)
         ui.onRoot().performTouchInput {
@@ -199,6 +202,54 @@ class AppTest {
             assertEquals(level, model.homeLevel)
             shot("home_${level.name.lowercase()}")
         }
+    }
+
+    private fun assertBoardIsSquare() {
+        val name = text(R.string.play) + ", " + text(R.string.level_easy)
+        val size = ui.onNode(hasContentDescription(name)).fetchSemanticsNode().size
+        assertEquals(size.width.toFloat(), size.height.toFloat(), 2f)
+    }
+
+    private fun slideScale(from: Level, to: Level, check: () -> Unit) {
+        fun at(l: Level) = ui.onNode(hasContentDescription(text(l.title))).fetchSemanticsNode().boundsInRoot.center
+        val start = at(from)
+        val end = at(to)
+        ui.onRoot().performTouchInput {
+            down(start)
+            advanceEventTime(600)
+            for (i in 1..12) moveTo(start + (end - start) * (i / 12f), 16)
+        }
+        ui.mainClock.advanceTimeBy(600)
+        check()
+        ui.onRoot().performTouchInput { up() }
+        ui.waitForIdle()
+        check()
+    }
+
+    @Test
+    fun `holding a level and sliding moves through the others`() {
+        slideScale(Level.EASY, Level.EXPERT) { assertEquals(Level.EXPERT, model.homeLevel) }
+        slideScale(Level.EXPERT, Level.MEDIUM) { assertEquals(Level.MEDIUM, model.homeLevel) }
+        assertEquals(Screen.Home, model.screen)
+        ui.runOnIdle { model.goTo(Screen.Stats) }
+        ui.waitForIdle()
+        slideScale(Level.EASY, Level.EXTREME) { assertEquals(Level.EXTREME, model.statsLevel) }
+    }
+
+    @Test
+    fun `the menu switches pages directly and back leads home`() {
+        tap(R.string.school)
+        assertEquals(Screen.School, model.screen)
+        ui.onNodeWithText(text(R.string.t_xy_chain)).performScrollTo()
+        ui.onNode(hasText(text(R.string.options)) and isSelectable()).performClick()
+        assertEquals(Screen.Options, model.screen)
+        ui.onNode(hasText(text(R.string.stats)) and isSelectable()).performClick()
+        assertEquals(Screen.Stats, model.screen)
+        ui.onNode(hasText(text(R.string.school)) and isSelectable()).performClick()
+        ui.onNodeWithText(text(R.string.t_xy_chain)).assertIsDisplayed()
+        ui.runOnIdle { ui.activity.onBackPressedDispatcher.onBackPressed() }
+        ui.waitForIdle()
+        assertEquals(Screen.Home, model.screen)
     }
 
     @Test
@@ -258,13 +309,15 @@ class AppTest {
         ui.runOnIdle { model.play(Level.EXTREME.name) }
         choose(game(Level.EXTREME.name).open())
         shot("dark_play")
-        ui.runOnIdle { model.open(Screen.Options) }
+        ui.runOnIdle { model.back() }
+        tap(R.string.options)
         shot("dark_options")
     }
 
     @Test
     @Config(qualifiers = "en-w320dp-h568dp-320dpi")
     fun `small phone in English`() {
+        assertBoardIsSquare()
         shot("small_home")
         ui.runOnIdle { model.play(Level.EXPERT.name) }
         shot("small_play")
@@ -275,6 +328,7 @@ class AppTest {
     @Test
     @Config(qualifiers = "nb-w851dp-h393dp-land-420dpi")
     fun `landscape`() {
+        assertBoardIsSquare()
         shot("land_home")
         ui.runOnIdle { model.play(Level.HARD.name) }
         shot("land_play")
@@ -325,7 +379,7 @@ class HistoryTest {
             val model = ViewModelProvider(activity)[AppModel::class.java]
             assertEquals(14, model.history.size)
             shoot(ui.onRoot(), "home_history")
-            ui.runOnIdle { model.open(Screen.Stats) }
+            ui.runOnIdle { model.goTo(Screen.Stats) }
             ui.onNodeWithText(activity.getString(R.string.all_rounds)).assertExists()
             shoot(ui.onRoot(), "stats")
             ui.runOnIdle { model.open(Screen.Result("h13", true)) }

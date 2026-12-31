@@ -1,6 +1,18 @@
 package no.storm.sudoku
 
 import android.app.Activity
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.semantics.selected
+import kotlin.math.absoluteValue
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -90,6 +102,10 @@ enum class Sign(val path: String) {
     UNDO("M9 14L4 9L9 4M4 9H14.5A5.5 5.5 0 0 1 14.5 20H11"),
     ERASE("M9 6H21V18H9L3 12ZM12.5 9.5L17 14.5M17 9.5L12.5 14.5"),
     NOTE("M4 20L5 15.5L16 4.5L19.5 8L8.5 19ZM13.5 7L17 10.5"),
+    BOARD("M4 4H20V20H4ZM9.4 4V20M14.6 4V20M4 9.4H20M4 14.6H20"),
+    SHAPES("M7 17L12 7L17.5 14.5M4.6 17a2.4 2.4 0 1 0 4.8 0a2.4 2.4 0 1 0 -4.8 0M9.6 6a2.4 2.4 0 1 0 4.8 0a2.4 2.4 0 1 0 -4.8 0M15.6 16a2.4 2.4 0 1 0 4.8 0a2.4 2.4 0 1 0 -4.8 0"),
+    CURVE("M4 19L9 11.5L13 15L20 5M4 21.5H20"),
+    SLIDERS("M4 8H13M18 8H20M4 16H6M11 16H20M13 8a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0M6 16a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0"),
     TIP("M13 3L5 13.5H11L10 21L18.5 10.5H12.5Z"),
 }
 
@@ -134,20 +150,65 @@ fun WindBarb(level: Level, color: Color, modifier: Modifier = Modifier) = Canvas
     }
 }
 
-/** Scrolling page with a plain heading row, used by everything except home and play. */
+/** Scrolling page. Menu pages have no [onBack] and lead with a large heading, like the front page. */
 @Composable
-fun Page(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+fun Page(title: String, onBack: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     val palette = LocalPalette.current
     StatusBarInk(!palette.dark)
     Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars), horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(Modifier.fillMaxWidth(), Arrangement.Start, Alignment.CenterVertically) {
+        if (onBack != null) Row(Modifier.fillMaxWidth(), Arrangement.Start, Alignment.CenterVertically) {
             BackArrow(palette.ink, onBack)
             Label(title, Type.title)
         }
         Column(
             Modifier.weight(1f).widthIn(max = 620.dp).fillMaxWidth().verticalScroll(rememberScrollState())
-                .windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = 24.dp),
-            content = content,
-        )
+                .then(if (onBack != null) Modifier.windowInsetsPadding(WindowInsets.navigationBars) else Modifier)
+                .padding(bottom = 24.dp),
+        ) {
+            if (onBack == null) Label(
+                title, Type.level, Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 12.dp), maxLines = 1,
+            )
+            content()
+        }
+    }
+}
+
+val MENU_HEIGHT = 66.dp
+
+/** Always in the same place on the four main pages, with a marker that glides to the open one. */
+@Composable
+fun Menu(open: Int, onPick: (Screen) -> Unit) {
+    val palette = LocalPalette.current
+    var shown by remember { mutableIntStateOf(open.coerceAtLeast(0)) }
+    if (open >= 0) shown = open
+    val at by animateFloatAsState(shown.toFloat(), spring(0.72f, 420f), label = "menu")
+    Box(Modifier.fillMaxWidth().background(palette.ground).navigationBarsPadding(), Alignment.Center) {
+        Row(
+            Modifier.widthIn(max = 620.dp).fillMaxWidth().height(MENU_HEIGHT).padding(horizontal = 8.dp).drawBehind {
+                val w = size.width / Screen.TABS.size
+                val mark = Size(52.dp.toPx(), 30.dp.toPx())
+                drawRoundRect(
+                    palette.accent.fill, Offset(w * (at + 0.5f) - mark.width / 2, 6.dp.toPx()), mark, CornerRadius(mark.height / 2),
+                )
+            },
+        ) {
+            for ((i, item) in listOf(
+                Sign.BOARD to R.string.play, Sign.SHAPES to R.string.school,
+                Sign.CURVE to R.string.stats, Sign.SLIDERS to R.string.options,
+            ).withIndex()) {
+                val on = (at - i).absoluteValue < 0.5f
+                Column(
+                    Modifier.weight(1f).press { onPick(Screen.TABS[i]) }.height(MENU_HEIGHT).padding(top = 10.dp)
+                        .semantics(mergeDescendants = true) { selected = shown == i },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    SignIcon(item.first, if (on) palette.accent.ink else palette.ink, Modifier.size(22.dp))
+                    Label(
+                        stringResource(item.second), Type.tiny, Modifier.padding(top = 7.dp),
+                        if (shown == i) palette.ink else palette.muted, maxLines = 1,
+                    )
+                }
+            }
+        }
     }
 }

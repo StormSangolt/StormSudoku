@@ -2,6 +2,7 @@ package no.storm.sudoku
 
 import android.app.Application
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -20,6 +21,9 @@ import java.time.LocalDate
 import java.util.UUID
 
 sealed interface Screen {
+    /** Place in the menu at the bottom, or -1 for screens that cover it. */
+    val tab get() = TABS.indexOf(this)
+
     data object Home : Screen
     data class Play(val slot: String) : Screen
     data class Result(val id: String, val fresh: Boolean) : Screen
@@ -27,6 +31,10 @@ sealed interface Screen {
     data class Learn(val technique: Technique) : Screen
     data object Stats : Screen
     data object Options : Screen
+
+    companion object {
+        val TABS by lazy { listOf(Home, School, Stats, Options) }
+    }
 }
 
 /** What the area below the board shows. */
@@ -68,6 +76,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     /** The level in view on the home screen; it also sets the tone of the other pages. */
     var homeLevel by mutableStateOf(Coach.suggest(history))
+    /** Where the front page is between levels, 0..4, while it is being swiped. */
+    var homePosition by mutableFloatStateOf(homeLevel.ordinal.toFloat())
     var statsLevel by mutableStateOf(history.maxByOrNull { it.finishedAt }?.level ?: homeLevel)
 
     fun toneOf(screen: Screen): Level = when (screen) {
@@ -97,6 +107,17 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     // Navigation
 
+    /** Menu pages replace each other, so Back always leads to the front page. */
+    fun goTo(tab: Screen) {
+        if (tab == screen) return
+        if (tab == Screen.Stats) {
+            val levels = history.sortedByDescending { it.finishedAt }.map { it.level }
+            statsLevel = if (homeLevel in levels) homeLevel else levels.firstOrNull() ?: homeLevel
+        }
+        home()
+        if (tab != Screen.Home) open(tab)
+    }
+
     fun open(screen: Screen) {
         stack += screen
     }
@@ -124,6 +145,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     fun playAgain(level: Level) {
         homeLevel = level
+        homePosition = level.ordinal.toFloat()
         home()
         play(level.name)
     }

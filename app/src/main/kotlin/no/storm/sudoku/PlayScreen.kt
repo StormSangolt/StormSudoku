@@ -290,7 +290,7 @@ fun PlayScreen(model: AppModel, slot: String) {
                 Row(
                     Modifier.weight(1f).windowInsetsPadding(
                         WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
-                    ).padding(8.dp),
+                    ).padding(horizontal = 8.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(Modifier.fillMaxHeight().weight(1f).zIndex(1f), Alignment.Center) { board(Modifier) }
@@ -302,7 +302,7 @@ fun PlayScreen(model: AppModel, slot: String) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 header()
                 // Leaves room for the keys on squarish screens such as unfolded phones.
-                val side = minOf(this@BoxWithConstraints.maxWidth - 16.dp, this@BoxWithConstraints.maxHeight - 330.dp)
+                val side = minOf(this@BoxWithConstraints.maxWidth - 4.dp, this@BoxWithConstraints.maxHeight - 304.dp)
                 board(Modifier.padding(top = 4.dp).width(side))
                 controls(
                     Modifier.widthIn(max = 620.dp).fillMaxWidth().weight(1f)

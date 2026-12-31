@@ -1,5 +1,7 @@
 package no.storm.sudoku
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -25,11 +27,13 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import no.storm.sudoku.engine.Level
 import no.storm.sudoku.engine.Scoring
 import no.storm.sudoku.engine.Summary
 import java.time.Instant
@@ -47,9 +51,22 @@ fun StatsScreen(model: AppModel) {
     val rounds = remember(level, model.history) { model.history.filter { it.level == level }.sortedBy { it.finishedAt } }
     val accent = palette.accent
 
-    Page(stringResource(R.string.stats), model::back) {
-        LevelScale(level.ordinal.toFloat(), Modifier.padding(horizontal = 8.dp)) { model.statsLevel = it }
-        Label(stringResource(level.title), Type.level, Modifier.padding(horizontal = 20.dp).padding(top = 14.dp))
+    Page(stringResource(R.string.stats)) {
+        val view = LocalView.current
+        var finger by remember { mutableStateOf<Float?>(null) }
+        val marker by animateFloatAsState(finger ?: level.ordinal.toFloat(), spring(0.8f, 900f), label = "marker")
+        LevelScale(
+            marker, Modifier.padding(horizontal = 8.dp),
+            onSlide = { at ->
+                finger = at
+                val under = at?.let { Level.entries[it.roundToInt()] }
+                if (under != null && under != model.statsLevel) {
+                    model.statsLevel = under
+                    model.feedback.play(Cue.TICK, view, model.settings)
+                }
+            },
+        ) { model.statsLevel = it }
+        Label(stringResource(level.title), Type.display, Modifier.padding(horizontal = 20.dp).padding(top = 18.dp))
         if (rounds.isEmpty()) {
             Label(
                 stringResource(R.string.stats_empty, stringResource(level.title)),

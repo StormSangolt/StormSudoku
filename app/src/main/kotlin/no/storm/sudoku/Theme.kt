@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -99,13 +100,13 @@ val LocalNight = staticCompositionLocalOf { false }
 
 /** Paints a screen in the tone of [level], sliding there when the level changes. */
 @Composable
-fun Toned(level: Level, content: @Composable () -> Unit) {
+fun Toned(level: Level, content: @Composable BoxScope.() -> Unit) {
     val at by animateFloatAsState(level.ordinal.toFloat(), spring(1f, 260f), label = "tone")
     ToneAt(at, content)
 }
 
 @Composable
-fun ToneAt(position: Float, content: @Composable () -> Unit) {
+fun ToneAt(position: Float, content: @Composable BoxScope.() -> Unit) {
     val palette = Palette.at(position, LocalNight.current)
     CompositionLocalProvider(LocalPalette provides palette) {
         Box(Modifier.fillMaxSize().background(palette.ground)) { content() }
@@ -134,6 +135,7 @@ object Type {
     val body = style(Text, 16, 23, FontWeight.Normal)
     val strong = style(Text, 16, 21, FontWeight.Bold)
     val small = style(Text, 13, 18, FontWeight.Normal, 0.1)
+    val tiny = style(Text, 12, 15, FontWeight.Bold)
     val digit = style(Digit, 28, 30, FontWeight.Normal)
 
     /** Fixed-width digits, so a running clock does not wobble. */

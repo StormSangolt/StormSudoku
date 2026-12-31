@@ -27,7 +27,7 @@ import androidx.compose.ui.unit.dp
 fun OptionsScreen(model: AppModel) {
     val palette = LocalPalette.current
     val s = model.settings
-    Page(stringResource(R.string.options), model::back) {
+    Page(stringResource(R.string.options)) {
         Label(stringResource(R.string.o_theme), Type.strong, Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(bottom = 12.dp), Arrangement.spacedBy(8.dp)) {
             for ((choice, text) in listOf(

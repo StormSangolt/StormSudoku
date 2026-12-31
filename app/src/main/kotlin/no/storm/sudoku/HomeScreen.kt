@@ -1,8 +1,14 @@
 package no.storm.sudoku
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -16,6 +22,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -24,9 +32,14 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -35,18 +48,20 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import no.storm.sudoku.engine.Level
 import kotlin.math.absoluteValue
+import kotlin.math.roundToInt
 
 /**
  * One level fills the screen at a time. Swiping turns the wind up or down: colour, pressure lines
@@ -63,35 +78,58 @@ fun HomeScreen(model: AppModel) {
             model.feedback.play(Cue.TICK, view, model.settings)
         }
     }
+    // While a finger holds the wind scale, the boards chase it instead of paging.
+    var finger by remember { mutableStateOf<Float?>(null) }
+    LaunchedEffect(finger != null) {
+        if (finger == null) return@LaunchedEffect
+        pager.scroll(MutatePriority.UserInput) {
+            while (true) {
+                withFrameNanos { }
+                val target = finger ?: break
+                val gap = target - pager.currentPage - pager.currentPageOffsetFraction
+                if (gap.absoluteValue < 0.002f) {
+                    // Caught up: rest until the finger moves again.
+                    snapshotFlow { finger }.first { it != target }
+                    continue
+                }
+                val page = pager.layoutInfo.pageSize + pager.layoutInfo.pageSpacing
+                scrollBy(gap * page * 0.35f)
+            }
+        }
+    }
+    fun slide(to: Float?) {
+        val last = finger
+        finger = to
+        if (to == null && last != null) scope.launch {
+            pager.animateScrollToPage(last.roundToInt(), animationSpec = spring(0.75f, 380f))
+        }
+    }
     val position = pager.currentPage + pager.currentPageOffsetFraction
     fun go(level: Level) {
         scope.launch { pager.animateScrollToPage(level.ordinal, animationSpec = spring(0.85f, 320f)) }
     }
 
-    ToneAt(position) {
-        val palette = LocalPalette.current
-        StatusBarInk(!palette.dark)
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            val upright = maxWidth <= maxHeight
-            Isobars(
-                { (pager.currentPage + pager.currentPageOffsetFraction) / 4f }, palette.ink, Modifier.fillMaxSize(),
-                if (upright) Offset(0.5f, 0.44f) else Offset(0.25f, 0.5f),
-            )
-            val safe = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
-            if (upright) Column(safe) {
+    LaunchedEffect(pager) {
+        snapshotFlow { pager.currentPage + pager.currentPageOffsetFraction }.collect { model.homePosition = it }
+    }
+
+    StatusBarInk(!LocalPalette.current.dark)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val safe = Modifier.fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+        if (maxWidth <= maxHeight) Column(safe) {
+            Top(model)
+            Title(model, Modifier.padding(start = 20.dp, end = 20.dp, top = 10.dp))
+            Boards(model, pager, Modifier.weight(1f).fillMaxWidth())
+            LevelScale(position, Modifier.padding(horizontal = 16.dp), ::slide, ::go)
+            Actions(model)
+        } else Row(safe) {
+            Boards(model, pager, Modifier.weight(1f).fillMaxHeight())
+            Column(Modifier.weight(1f).fillMaxHeight(), Arrangement.SpaceBetween) {
                 Top(model)
-                Title(model, Modifier.padding(start = 20.dp, end = 20.dp, top = 10.dp))
-                Boards(model, pager, Modifier.weight(1f).fillMaxWidth())
-                LevelScale(position, Modifier.padding(horizontal = 16.dp), ::go)
+                Title(model, Modifier.padding(horizontal = 20.dp))
+                LevelScale(position, Modifier.padding(horizontal = 16.dp), ::slide, ::go)
                 Actions(model)
-            } else Row(safe) {
-                Boards(model, pager, Modifier.weight(1f).fillMaxHeight())
-                Column(Modifier.weight(1f).fillMaxHeight(), Arrangement.SpaceBetween) {
-                    Top(model)
-                    Title(model, Modifier.padding(horizontal = 20.dp))
-                    LevelScale(position, Modifier.padding(horizontal = 16.dp), ::go)
-                    Actions(model)
-                }
             }
         }
     }
@@ -123,16 +161,16 @@ private fun Title(model: AppModel, modifier: Modifier) {
 @Composable
 private fun Boards(model: AppModel, pager: PagerState, modifier: Modifier) {
     HorizontalPager(
-        pager, modifier, contentPadding = PaddingValues(horizontal = 28.dp), beyondViewportPageCount = 1,
+        pager, modifier, contentPadding = PaddingValues(horizontal = 18.dp), beyondViewportPageCount = 1,
     ) { page ->
         val level = Level.entries[page]
         val game = model.boards.getValue(level.name)
         val play = stringResource(R.string.play) + ", " + stringResource(level.title)
-        Box(Modifier.fillMaxSize().padding(vertical = 12.dp), Alignment.Center) {
+        Box(Modifier.fillMaxSize().padding(vertical = 8.dp), Alignment.Center) {
             BoardView(
                 BoardLook(game.values, game.givens, (0..80).filter { game.isWrong(it) }.toSet()),
                 LocalPalette.current.accent,
-                Modifier.fillMaxSize().graphicsLayer {
+                Modifier.graphicsLayer {
                     val away = (pager.currentPage - page + pager.currentPageOffsetFraction).coerceIn(-1f, 1f)
                     val size = 1f - away.absoluteValue * 0.16f
                     scaleX = size
@@ -146,17 +184,46 @@ private fun Boards(model: AppModel, pager: PagerState, modifier: Modifier) {
     }
 }
 
-/** Five wind barbs from still air to storm, with a marker that follows [position]. */
+/**
+ * Five wind barbs from still air to storm, with a marker that follows [position]. Tap one, or hold
+ * and slide: [onSlide] gets the place under the finger as 0..4, and null when it lets go.
+ */
 @Composable
-fun LevelScale(position: Float, modifier: Modifier = Modifier, onPick: (Level) -> Unit) {
+fun LevelScale(
+    position: Float, modifier: Modifier = Modifier, onSlide: (Float?) -> Unit, onPick: (Level) -> Unit,
+) {
     val palette = LocalPalette.current
+    val slide by rememberUpdatedState(onSlide)
+    var touched by remember { mutableStateOf(false) }
+    val lift by animateFloatAsState(if (touched) 1f else 0f, spring(0.5f, 700f), label = "lift")
     Row(
         modifier.fillMaxWidth().background(palette.cell, Soft).drawBehind {
             val w = size.width / Level.entries.size
-            val m = 4.dp.toPx()
+            // The marker swells a little under the finger, to show that it can be moved.
+            val m = (4 - 7 * lift).dp.toPx()
             drawRoundRect(
-                palette.accent.fill, Offset(position * w + m, m), Size(w - 2 * m, size.height - 2 * m), CornerRadius(14.dp.toPx()),
+                palette.accent.fill, Offset(position * w + m, m), Size(w - 2 * m, size.height - 2 * m), CornerRadius((14 + 4 * lift).dp.toPx()),
             )
+        }.pointerInput(Unit) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val last = Level.entries.lastIndex.toFloat()
+                fun at(x: Float) = (x / size.width * Level.entries.size - 0.5f).coerceIn(0f, last)
+                touched = true
+                try {
+                    val start = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
+                    if (start != null) {
+                        slide(at(start.position.x))
+                        horizontalDrag(start.id) {
+                            it.consume()
+                            slide(at(it.position.x))
+                        }
+                    }
+                } finally {
+                    touched = false
+                    slide(null)
+                }
+            }
         },
     ) {
         for (level in Level.entries) {
@@ -178,20 +245,13 @@ private fun Actions(model: AppModel) {
     val palette = LocalPalette.current
     val slot = model.homeLevel.name
     val game = model.boards.getValue(slot)
-    Column(Modifier.padding(horizontal = 16.dp).padding(top = 8.dp)) {
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
             Block(
                 if (game.hasStarted) stringResource(R.string.resume_at, time(game.elapsed)) else stringResource(R.string.play),
                 Modifier.weight(1f).heightIn(min = 68.dp), palette.accent.fill, palette.accent.ink,
             ) { model.play(slot) }
             Daily(model, Modifier.weight(1f))
-        }
-        Row(Modifier.fillMaxWidth()) {
-            for ((text, screen) in listOf(
-                R.string.school to Screen.School, R.string.stats to Screen.Stats, R.string.options to Screen.Options,
-            )) Box(Modifier.weight(1f).press { model.open(screen) }.heightIn(min = 54.dp), Alignment.Center) {
-                Label(stringResource(text), Type.strong, align = TextAlign.Center, maxLines = 1)
-            }
         }
     }
 }
