@@ -199,7 +199,7 @@ private fun Replay(game: Game, r: Report, accent: Accent, at: Float, onScrub: (F
     val total = game.elapsed.coerceAtLeast(1)
     val now = (at * total).toLong()
     val longest = remember(r) { r.placements.maxOf { it.think }.coerceAtLeast(1) }
-    val events = remember(game) { game.events.filter { it.kind.setsCell || it.kind == EventKind.CLEAR } }
+    val events = remember(game) { game.events.filter { it.setsCell || it.kind == EventKind.CLEAR } }
     val values = remember(now, game) {
         game.givens.toMutableList().also { v -> for (e in events) if (e.t <= now) v[e.cell] = e.digit }
     }

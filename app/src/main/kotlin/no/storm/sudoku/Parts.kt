@@ -153,10 +153,10 @@ fun WindBarb(level: Level, color: Color, modifier: Modifier = Modifier) = Canvas
 
 /** Scrolling page. Menu pages have no [onBack] and lead with a large heading, like the front page. */
 @Composable
-fun Page(title: String, onBack: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+fun Page(title: String, onBack: (() -> Unit)? = null, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val palette = LocalPalette.current
     StatusBarInk(!palette.dark)
-    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars), horizontalAlignment = Alignment.CenterHorizontally) {
         if (onBack != null) Row(Modifier.fillMaxWidth(), Arrangement.Start, Alignment.CenterVertically) {
             BackArrow(palette.ink, onBack)
             Label(title, Type.title)

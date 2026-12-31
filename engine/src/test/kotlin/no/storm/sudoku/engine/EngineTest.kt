@@ -135,6 +135,45 @@ class EngineTest {
     }
 
     @Test
+    fun `the proof of a step closes every other cell`() {
+        for (level in Level.entries) repeat(6) { n ->
+            var g = Game.new("g", level, PuzzleBank.pick(level, Random(n)))
+            while (!g.isSolved) {
+                val s = g.nextStep()!!
+                val p = g.proof(s)
+                assertTrue(p.blockers.all { g.values[it] != 0 })
+                assertTrue(p.closed.all { g.values[it] == 0 && it !in s.cells })
+                if (s.technique == Technique.HIDDEN_SINGLE) {
+                    val open = Grid.units[s.units[0]].filter { g.values[it] == 0 }.toSet()
+                    assertEquals(open - s.placeCell, p.closed)
+                    if (p.complete) assertTrue(p.closed.all { c -> p.blockers.any { Grid.sees(it, c) } })
+                    assertTrue(p.blockers.all { g.values[it] == s.placeDigit })
+                }
+                if (s.technique == Technique.NAKED_SINGLE && p.complete) {
+                    assertEquals((1..9).toSet() - s.placeDigit, p.blockers.map { g.values[it] }.toSet())
+                }
+                if (s.isPlacement) assertEquals(s.placeDigit, g.singleAt(s.placeCell)!!.placeDigit)
+                for (c in 0..80) g.singleAt(c)?.let { assertEquals(g.solution[c], it.placeDigit) }
+                g = g.carryOut(s)
+            }
+        }
+    }
+
+    @Test
+    fun `showing a number leaves the board alone and counts as help`() {
+        val g = game()
+        val c = g.revealTarget(null)!!
+        val shown = g.logTip(EventKind.REVEAL, c)
+        assertEquals(g.values, shown.values)
+        val r = Analyst.report(shown.enter(c, g.solution[c]))
+        assertEquals(1, r.placements.size)
+        assertTrue(r.placements[0].revealed)
+        assertEquals(Scoring.MAX_SOLO - Scoring.tipCost(EventKind.REVEAL), r.soloPoints)
+        // Rounds stored before 1.6 have the digit in the event itself.
+        assertEquals(1, Analyst.report(g.copy(events = listOf(Event(0, EventKind.REVEAL, c, g.solution[c])))).placements.size)
+    }
+
+    @Test
     fun `tips ignore wrong digits on the board`() {
         val g = game()
         val c = g.open()

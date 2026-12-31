@@ -150,6 +150,7 @@ fun PlayScreen(model: AppModel, slot: String) {
 
     fun enter(cell: Int, digit: Int) {
         if (closing || model.panel == Panel.Limit || model.panel == Panel.Paused) return
+        if (model.panel != Panel.Pad) model.panel = Panel.Pad
         val before = model.boards.getValue(slot)
         if (noting && before.values[cell] == 0 && before.notes[cell] and Grid.bit(digit) == 0) {
             val inTheWay = before.noteBlockers(cell, digit)
@@ -166,6 +167,15 @@ fun PlayScreen(model: AppModel, slot: String) {
         react(before, after, cell)
     }
 
+    val res = LocalResources.current
+    /** Leaves a tip with [cell] chosen and the keys ready for a digit. */
+    fun enterYourself(cell: Int) {
+        noting = false
+        held = 0
+        selected = cell
+        model.panel = Panel.Pad
+    }
+
     val look = run {
         val value = selected?.let { game.values[it] } ?: 0
         val base = BoardLook(
@@ -179,7 +189,12 @@ fun PlayScreen(model: AppModel, slot: String) {
             hidden = panel == Panel.Paused,
         )
         when (panel) {
-            is Panel.Explain -> base.explaining(panel.step, panel.candidates)
+            is Panel.Explain -> res.guide(panel, base)[panel.page].look
+            is Panel.Reveal -> BoardLook(
+                base.values, base.givens, base.wrong, pattern = setOf(panel.cell),
+                region = panel.step?.regionCells().orEmpty(), flagged = panel.proof?.blockers.orEmpty(),
+                closed = panel.proof?.closed.orEmpty(), ghosts = mapOf(panel.cell to panel.digit),
+            )
             is Panel.Nudge -> BoardLook(base.values, base.givens, base.wrong, base.notes, region = nudgeCells(panel.step))
             is Panel.Check -> BoardLook(base.values, base.givens, base.wrong, base.notes, flagged = panel.cells.toSet())
             else -> base
@@ -208,7 +223,7 @@ fun PlayScreen(model: AppModel, slot: String) {
             transitionSpec = {
                 (fadeIn(tween(140)) + slideInVertically(tween(180)) { it / 14 }) togetherWith fadeOut(tween(70))
             },
-            contentKey = { it::class },
+            contentKey = { if (it is Panel.Explain) it.page else it::class },
             label = "panel",
         ) { p ->
             when (p) {
@@ -246,27 +261,36 @@ fun PlayScreen(model: AppModel, slot: String) {
                     onHelpSeen = { model.update(settings.copy(seenSlideHelp = true)) },
                 )
                 Panel.Tips -> TipMenu(accent, onClose = { model.panel = Panel.Pad }) { kind ->
-                    val before = game
-                    val cell = if (kind == EventKind.REVEAL) game.revealTarget(selected) else null
                     model.tip(slot, kind, selected)
-                    if (cell != null) {
-                        selected = cell
-                        react(before, model.boards.getValue(slot), cell)
-                    }
                 }
-                is Panel.Nudge -> Told(LocalResources.current.nudge(p.step), accent, null, {}) { model.panel = Panel.Pad }
-                is Panel.Explain -> Told(
-                    LocalResources.current.explain(p.step), accent,
-                    stringResource(if (p.step.isPlacement) R.string.fill_in else R.string.strike_out),
-                    onAct = {
-                        val before = game
-                        model.panel = Panel.Pad
-                        val after = model.change(slot) { it.carryOut(p.step, settings.tidyNotes) }
-                        val cell = if (p.step.isPlacement) p.step.placeCell else p.step.eliminations[0].cell
-                        selected = cell
-                        react(before, after, cell)
-                    },
-                    title = stringResource(p.step.technique.title),
+                is Panel.Nudge -> Told(res.nudge(p.step), accent, null, {}) { model.panel = Panel.Pad }
+                is Panel.Explain -> {
+                    val pages = res.guide(p, look)
+                    val last = p.page == pages.lastIndex
+                    Told(
+                        pages[p.page].text, accent,
+                        stringResource(if (!last) R.string.g_next else if (p.step.isPlacement) R.string.enter_yourself else R.string.strike_out),
+                        onAct = {
+                            if (!last) model.panel = p.copy(page = p.page + 1)
+                            else if (p.step.isPlacement) enterYourself(p.step.placeCell)
+                            else {
+                                val before = game
+                                model.panel = Panel.Pad
+                                val after = model.change(slot) { it.carryOut(p.step, settings.tidyNotes) }
+                                val cell = p.step.eliminations[0].cell
+                                selected = cell
+                                react(before, after, cell)
+                            }
+                        },
+                        title = stringResource(p.step.technique.title),
+                        place = "${p.page + 1}/${pages.size}",
+                        close = stringResource(if (p.page == 0) R.string.close else R.string.g_back),
+                    ) { model.panel = if (p.page == 0) Panel.Pad else p.copy(page = p.page - 1) }
+                }
+                is Panel.Reveal -> Told(
+                    p.step?.let(res::explain) ?: stringResource(R.string.reveal_later),
+                    accent, stringResource(R.string.enter_yourself), { enterYourself(p.cell) },
+                    title = stringResource(R.string.reveal_title, p.digit, res.cell(p.cell)),
                 ) { model.panel = Panel.Pad }
                 is Panel.Check -> Told(
                     if (p.cells.isEmpty()) stringResource(R.string.check_clean)
@@ -506,7 +530,8 @@ private fun TipMenu(accent: Accent, onClose: () -> Unit, onPick: (EventKind) -> 
 
 @Composable
 private fun Told(
-    text: String, accent: Accent, act: String?, onAct: () -> Unit, title: String? = null, onClose: () -> Unit,
+    text: String, accent: Accent, act: String?, onAct: () -> Unit, title: String? = null,
+    place: String? = null, close: String = stringResource(R.string.close), onClose: () -> Unit,
 ) {
     val palette = LocalPalette.current
     Column(Modifier.fillMaxSize().padding(8.dp), Arrangement.spacedBy(8.dp)) {
@@ -515,11 +540,14 @@ private fun Told(
                 .padding(horizontal = 18.dp, vertical = 16.dp),
             Arrangement.spacedBy(4.dp),
         ) {
-            if (title != null) Label(title, Type.title)
+            if (title != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                Label(title, Type.title, Modifier.weight(1f))
+                if (place != null) Label(place, Type.small, Modifier.padding(start = 12.dp), palette.muted)
+            }
             Label(text)
         }
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-            Block(stringResource(R.string.close), Modifier.weight(1f), onClick = onClose)
+            Block(close, Modifier.weight(1f), onClick = onClose)
             if (act != null) Block(act, Modifier.weight(1f), accent.fill, accent.ink, onAct)
         }
     }

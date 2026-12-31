@@ -67,6 +67,61 @@ class Solver(values: IntArray, candidates: IntArray = Grid.candidates(values)) {
     private fun seenByAll(from: List<Int>, digit: Int, except: Collection<Int> = from): List<Elimination> =
         removals((0..80).filter { c -> c !in except && from.all { Grid.sees(it, c) } }, digit)
 
+    fun proof(step: Step): Proof {
+        val blockers = mutableSetOf<Int>()
+        val closed = mutableSetOf<Int>()
+        var complete = true
+        fun close(cells: List<Int>, digit: Int) {
+            closed += cells
+            var left = cells
+            while (left.isNotEmpty()) {
+                // As few digits as possible, so that there is less to look at.
+                val best = (0..80).filter { values[it] == digit }.maxByOrNull { b -> left.count { Grid.sees(b, it) } }
+                val rest = left.filter { best == null || !Grid.sees(best, it) }
+                if (rest.size == left.size) {
+                    complete = false
+                    return
+                }
+                blockers += best!!
+                left = rest
+            }
+        }
+        when (step.technique) {
+            NAKED_SINGLE -> for (d in 1..9) if (d != step.placeDigit) {
+                val seen = Grid.peers[step.placeCell].firstOrNull { values[it] == d }
+                if (seen != null) blockers += seen else complete = false
+            }
+            HIDDEN_SINGLE, POINTING, CLAIMING, HIDDEN_PAIR, HIDDEN_TRIPLE, X_WING, SWORDFISH, SKYSCRAPER -> {
+                val searched = when (step.technique) {
+                    X_WING, SWORDFISH -> step.units.take(step.units.size / 2)
+                    SKYSCRAPER -> step.units
+                    else -> step.units.take(1)
+                }
+                for (u in searched) for (d in step.digits) {
+                    close(Grid.units[u].filter { values[it] == 0 && it !in step.cells && !has(it, d) }, d)
+                }
+            }
+            else -> {}
+        }
+        return Proof(blockers, closed, complete)
+    }
+
+    /** The simplest single that fills exactly [cell]. */
+    fun singleAt(cell: Int): Step? {
+        if (values[cell] != 0) return null
+        val units = Grid.unitsOf[cell].toList()
+        for (u in units) if (Grid.units[u].all { it == cell || values[it] != 0 } && Integer.bitCount(cand[cell]) == 1) {
+            val d = Grid.lowestDigit(cand[cell])
+            return Step(FULL_HOUSE, listOf(cell), listOf(d), listOf(u), placeCell = cell, placeDigit = d)
+        }
+        for (u in units.sortedDescending()) for (d in Grid.digits(cand[cell])) if (spots(u, d).size == 1) {
+            return Step(HIDDEN_SINGLE, listOf(cell), listOf(d), listOf(u), placeCell = cell, placeDigit = d)
+        }
+        if (Integer.bitCount(cand[cell]) != 1) return null
+        val d = Grid.lowestDigit(cand[cell])
+        return Step(NAKED_SINGLE, listOf(cell), listOf(d), placeCell = cell, placeDigit = d)
+    }
+
     private fun fullHouse(): Step? {
         for (u in Grid.units.indices) {
             val empty = Grid.units[u].filter { values[it] == 0 }

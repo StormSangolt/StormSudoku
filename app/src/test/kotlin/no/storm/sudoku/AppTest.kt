@@ -6,6 +6,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasText
@@ -28,6 +29,7 @@ import no.storm.sudoku.engine.EventKind
 import no.storm.sudoku.engine.Game
 import no.storm.sudoku.engine.Grid
 import no.storm.sudoku.engine.Level
+import no.storm.sudoku.engine.Solver
 import no.storm.sudoku.engine.PuzzleBank
 import no.storm.sudoku.engine.Summary
 import no.storm.sudoku.engine.Technique
@@ -157,15 +159,69 @@ class AppTest {
         }
         tap(R.string.tips)
         tap(R.string.tip_explain)
-        shot("explain")
+        shot("explain_1")
+        tap(R.string.g_next)
+        shot("explain_2")
+        tap(R.string.g_next)
+        shot("explain_3")
         tap(R.string.strike_out)
         assertTrue(game(slot).ruledOut.any { it != 0 })
-        tap(R.string.tips)
-        tap(R.string.tip_reveal)
-        assertEquals(EventKind.REVEAL, game(slot).events.last().kind)
+
+        // Showing a number leaves the entering to the player, and reading it twice costs once.
+        val before = game(slot)
+        repeat(2) {
+            tap(R.string.tips)
+            tap(R.string.tip_reveal)
+            assertEquals(before.values, game(slot).values)
+            assertEquals(before.events.size + 1, game(slot).events.size)
+            if (it == 0) tap(R.string.close)
+        }
+        shot("reveal")
+        val shown = model.panel as Panel.Reveal
+        tap(R.string.enter_yourself)
+        digit(shown.digit)
+        assertTrue(game(slot).isLocked(shown.cell))
         tap(R.string.tips)
         tap(R.string.tip_check)
         ui.onNodeWithText(text(R.string.check_clean)).assertExists()
+    }
+
+    @Test
+    fun `every technique can be explained step by step`() {
+        ui.runOnIdle { model.play(Level.EASY.name) }
+        for (t in Technique.entries) for (lesson in PuzzleBank.lessons.getValue(t)) {
+            val values = lesson.values.toList()
+            val proof = Solver(lesson.values, lesson.cand).proof(lesson.step)
+            val panel = Panel.Explain(lesson.step, lesson.cand.toList(), proof)
+            val pages = ui.activity.resources.guide(panel, BoardLook(values, values))
+            assertEquals(3, pages.size)
+            for (page in pages) {
+                assertTrue("$t: ${page.text}", page.text.isNotBlank() && '%' !in page.text)
+                assertTrue(page.look.flagged.all { values[it] != 0 } && page.look.closed.all { values[it] == 0 })
+            }
+            if (t == Technique.XY_CHAIN) {
+                // The chain has to end on the digit it is about.
+                assertEquals(lesson.step.digits[0], pages[1].look.ghosts.getValue(lesson.step.cells.last()))
+            }
+        }
+    }
+
+    @Test
+    fun `an explained number is entered by the player`() {
+        val slot = Level.EASY.name
+        ui.runOnIdle { model.play(slot) }
+        val step = game(slot).nextStep()!!
+        tap(R.string.tips)
+        tap(R.string.tip_explain)
+        tap(R.string.g_next)
+        shot("explain_single")
+        tap(R.string.g_back)
+        repeat(2) { tap(R.string.g_next) }
+        val before = game(slot).values
+        tap(R.string.enter_yourself)
+        assertEquals(before, game(slot).values)
+        digit(step.placeDigit)
+        assertTrue(game(slot).isLocked(step.placeCell))
     }
 
     @Test
@@ -429,6 +485,25 @@ class HistoryTest {
             ui.runOnIdle { model.goTo(Screen.Stats) }
             ui.onNodeWithText(activity.getString(R.string.all_rounds)).assertExists()
             shoot(ui.onRoot(), "stats")
+
+            val level = model.statsLevel
+            fun swipe(on: SemanticsNodeInteraction, by: Float) {
+                val y = on.fetchSemanticsNode().boundsInRoot.center.y
+                ui.onRoot().performTouchInput { swipe(Offset(centerX - by / 2, y), Offset(centerX + by / 2, y), 200) }
+                ui.waitForIdle()
+            }
+            val chart = ui.onNode(hasContentDescription(activity.getString(R.string.c_points) + ":", substring = true))
+            swipe(chart, -400f)
+            assertEquals("a drag on a chart reads the chart", level, model.statsLevel)
+            val figures = ui.onNodeWithText(activity.getString(R.string.s_rounds))
+            swipe(figures, -40f)
+            assertEquals("a short pull springs back", level, model.statsLevel)
+            swipe(figures, 400f)
+            assertEquals(Level.entries[level.ordinal - 1], model.statsLevel)
+            swipe(ui.onRoot(), -400f)
+            assertEquals(level, model.statsLevel)
+            assertEquals(Screen.Stats, model.screen)
+
             ui.runOnIdle { model.open(Screen.Result("h13", true)) }
             val heading = activity.getString(R.string.techniques_used)
             ui.waitUntil(10_000) { ui.onAllNodesWithText(heading).fetchSemanticsNodes().isNotEmpty() }

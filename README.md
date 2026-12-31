@@ -5,7 +5,7 @@ Sudoku for Android, på norsk og engelsk. Vanskelighetsgraden er vindstyrke: sve
 ## Innhold
 
 - Fem nivåer, gradert etter hvilke teknikker brettet krever. Appen foreslår nivå ut fra de siste rundene dine.
-- Fire tips: lite hint, forklaring av neste steg, vis tallet, og sjekk av tall og notater.
+- Fire tips: lite hint, steg for steg-forklaring av teknikken på ditt eget brett, vis tallet (du skriver det inn selv), og sjekk av tall og notater.
 - Feil vises med en gang. Etter fire feil velger du å fullføre eller starte på nytt.
 - Analyse etter hver runde: poeng og karakter, avspilling med tenketid per rute, hvor du sto fast, og hvilke teknikker du bør øve på.
 - Dagens sudoku, 15 teknikker med øvebrett, og statistikk per nivå.

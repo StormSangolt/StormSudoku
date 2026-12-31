@@ -27,6 +27,15 @@ enum class Technique(val level: Level) {
     val isSingle get() = this <= NAKED_SINGLE
 }
 
+/**
+ * What to look at to see for yourself that a step holds.
+ *
+ * [closed] are the open cells that cannot take the digit, and [blockers] the solved digits that close
+ * them. For a naked single [blockers] are the digits its cell already sees. It is not [complete] when
+ * earlier steps ruled something out too.
+ */
+data class Proof(val blockers: Set<Int>, val closed: Set<Int>, val complete: Boolean)
+
 data class Elimination(val cell: Int, val digit: Int)
 
 /**

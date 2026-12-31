@@ -12,18 +12,20 @@ enum class EventKind {
     /** A digit that came back through undo. */
     RESTORE,
 
-    /** The right digit, filled in by the "show the number" tip. */
+    /** The "show the number" tip. Rounds from before version 1.6 filled the digit in as well. */
     REVEAL,
     NUDGE,
     EXPLAIN,
     CHECK;
 
     val isTip get() = this >= REVEAL
-    val setsCell get() = this == PLACE || this == WRONG || this == RESTORE || this == REVEAL
 }
 
 @Serializable
-data class Event(val t: Long, val kind: EventKind, val cell: Int = -1, val digit: Int = 0)
+data class Event(val t: Long, val kind: EventKind, val cell: Int = -1, val digit: Int = 0) {
+    /** Tips and erased cells carry no digit. */
+    val setsCell get() = digit != 0
+}
 
 @Serializable
 data class Snapshot(val values: List<Int>, val notes: List<Int>)
@@ -136,7 +138,13 @@ data class Game(
         return (if (n != notes) remember() else this).copy(notes = n, ruledOut = r)
     }
 
-    /** The cell the "show the number" tip fills: [preferred] when it is open, else the next logical one. */
+    /** The digits already on the board that make [step] true. */
+    fun proof(step: Step): Proof = solver().proof(step)
+
+    /** Why [cell] can be filled right now, or null when other steps must come first. */
+    fun singleAt(cell: Int): Step? = solver().singleAt(cell)
+
+    /** The cell the "show the number" tip points at: [preferred] when it is open, else the next logical one. */
     fun revealTarget(preferred: Int?): Int? {
         if (preferred != null && !isLocked(preferred)) return preferred
         val s = solver()
@@ -147,8 +155,6 @@ data class Game(
         }
         return (0..80).firstOrNull { !isLocked(it) }
     }
-
-    fun reveal(cell: Int, tidyNotes: Boolean = true) = fill(cell, solution[cell], EventKind.REVEAL, tidyNotes)
 
     /** Wrong digits, and cells whose notes leave out the right digit. */
     fun problems(): List<Int> = (0..80).filter {

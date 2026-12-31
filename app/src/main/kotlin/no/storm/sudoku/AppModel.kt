@@ -15,6 +15,7 @@ import no.storm.sudoku.engine.EventKind
 import no.storm.sudoku.engine.Game
 import no.storm.sudoku.engine.Level
 import no.storm.sudoku.engine.PuzzleBank
+import no.storm.sudoku.engine.Proof
 import no.storm.sudoku.engine.Step
 import no.storm.sudoku.engine.Technique
 import java.time.LocalDate
@@ -42,7 +43,10 @@ sealed interface Panel {
     data object Pad : Panel
     data object Tips : Panel
     data class Nudge(val step: Step) : Panel
-    data class Explain(val step: Step, val candidates: List<Int>) : Panel
+    data class Explain(val step: Step, val candidates: List<Int>, val proof: Proof, val page: Int = 0) : Panel
+
+    /** The number for one cell, for the player to enter. [step] says why, when it can be seen already. */
+    data class Reveal(val cell: Int, val digit: Int, val step: Step?, val proof: Proof?) : Panel
     data class Check(val cells: List<Int>) : Panel
     data object Limit : Panel
     data object Paused : Panel
@@ -200,20 +204,28 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         store.save(slot, stamped)
     }
 
+    /** The last tip given on each board. Reading the same one again is free. */
+    private val told = mutableMapOf<String, Pair<EventKind, Any?>>()
+
     fun tip(slot: String, kind: EventKind, selected: Int?) {
         val game = boards.getValue(slot)
         val step = game.nextStep()
-        when (kind) {
-            EventKind.NUDGE -> step?.let { panel = Panel.Nudge(it) }
-            EventKind.EXPLAIN -> step?.let { panel = Panel.Explain(it, game.liveCandidates()) }
-            EventKind.CHECK -> panel = Panel.Check(game.problems())
-            else -> {
-                panel = Panel.Pad
-                game.revealTarget(selected)?.let { c -> change(slot) { it.reveal(c, settings.tidyNotes) } }
-                return
+        val shown = when (kind) {
+            EventKind.NUDGE -> step?.let { Panel.Nudge(it) }
+            EventKind.EXPLAIN -> step?.let { Panel.Explain(it, game.liveCandidates(), game.proof(it)) }
+            EventKind.REVEAL -> game.revealTarget(selected)?.let { c ->
+                val single = game.singleAt(c)
+                Panel.Reveal(c, game.solution[c], single, single?.let(game::proof))
             }
+            else -> Panel.Check(game.problems())
+        } ?: return
+        panel = shown
+        val key = kind to when (shown) {
+            is Panel.Reveal -> shown.cell
+            is Panel.Check -> shown.cells to game.values to game.notes
+            else -> step
         }
-        change(slot) { it.logTip(kind) }
+        if (told.put(slot + game.id, key) != key) change(slot) { it.logTip(kind, (shown as? Panel.Reveal)?.cell ?: -1) }
     }
 
     fun restart(slot: String) {

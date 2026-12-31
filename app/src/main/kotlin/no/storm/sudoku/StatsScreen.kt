@@ -1,7 +1,16 @@
 package no.storm.sudoku
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -16,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -25,7 +35,9 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.pluralStringResource
@@ -33,6 +45,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import no.storm.sudoku.engine.Level
 import no.storm.sudoku.engine.Scoring
 import no.storm.sudoku.engine.Summary
@@ -46,13 +59,51 @@ private const val LIST_ROUNDS = 50
 
 @Composable
 fun StatsScreen(model: AppModel) {
-    val palette = LocalPalette.current
     val level = model.statsLevel
-    val rounds = remember(level, model.history) { model.history.filter { it.level == level }.sortedBy { it.finishedAt } }
-    val accent = palette.accent
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    val pull = remember { Animatable(0f) }
+    fun show(next: Level) {
+        if (next == model.statsLevel) return
+        model.statsLevel = next
+        model.feedback.play(Cue.TICK, view, model.settings)
+    }
+    // Swipe anywhere to change level. The charts and the scale take their own drags first.
+    val swipe = Modifier.pointerInput(Unit) {
+        val far = 64.dp.toPx()
+        val speed = VelocityTracker()
+        fun settle(step: Int) {
+            scope.launch { pull.animateTo(0f, spring(0.8f, 500f)) }
+            Level.entries.getOrNull(model.statsLevel.ordinal + step)?.let(::show)
+        }
+        var way = 0f
+        detectHorizontalDragGestures(
+            onDragStart = {
+                way = 0f
+                speed.resetTracking()
+            },
+            onDragCancel = { settle(0) },
+            onDragEnd = {
+                val fling = speed.calculateVelocity().x
+                settle(
+                    when {
+                        way < -far || (way < 0 && fling < -900f) -> 1
+                        way > far || (way > 0 && fling > 900f) -> -1
+                        else -> 0
+                    },
+                )
+            },
+        ) { change, by ->
+            change.consume()
+            speed.addPosition(change.uptimeMillis, change.position)
+            way += by
+            // Past the first and last level the page only gives a little.
+            val open = Level.entries.getOrNull(model.statsLevel.ordinal + if (way < 0) 1 else -1) != null
+            scope.launch { pull.snapTo(way * if (open) 0.5f else 0.15f) }
+        }
+    }
 
-    Page(stringResource(R.string.stats)) {
-        val view = LocalView.current
+    Page(stringResource(R.string.stats), modifier = swipe) {
         var finger by remember { mutableStateOf<Float?>(null) }
         val marker by animateFloatAsState(finger ?: level.ordinal.toFloat(), spring(0.8f, 900f), label = "marker")
         LevelScale(
@@ -60,12 +111,27 @@ fun StatsScreen(model: AppModel) {
             onSlide = { at ->
                 finger = at
                 val under = at?.let { Level.entries[it.roundToInt()] }
-                if (under != null && under != model.statsLevel) {
-                    model.statsLevel = under
-                    model.feedback.play(Cue.TICK, view, model.settings)
-                }
+                if (under != null) show(under)
             },
         ) { model.statsLevel = it }
+        AnimatedContent(
+            level, Modifier.graphicsLayer { translationX = pull.value },
+            transitionSpec = {
+                val way = if (targetState > initialState) 1 else -1
+                (slideInHorizontally(spring(0.88f, 420f)) { it * way / 2 } + fadeIn(tween(200, 40))) togetherWith
+                    (slideOutHorizontally(spring(1f, 420f)) { -it * way / 2 } + fadeOut(tween(110))) using SizeTransform(clip = false)
+            },
+            label = "level",
+        ) { Rounds(model, it) }
+    }
+}
+
+@Composable
+private fun Rounds(model: AppModel, level: Level) {
+    val palette = LocalPalette.current
+    val accent = palette.accent
+    val rounds = remember(level, model.history) { model.history.filter { it.level == level }.sortedBy { it.finishedAt } }
+    Column(Modifier.fillMaxWidth()) {
         Label(stringResource(level.title), Type.display, Modifier.padding(horizontal = 20.dp).padding(top = 18.dp))
         if (rounds.isEmpty()) {
             Label(
@@ -73,7 +139,7 @@ fun StatsScreen(model: AppModel) {
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 24.dp),
             )
             Block(stringResource(R.string.play), Modifier.fillMaxWidth().padding(horizontal = 8.dp), accent.fill, accent.ink) { model.playAgain(level) }
-            return@Page
+            return@Column
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp)) {
             val m = Modifier.weight(1f)

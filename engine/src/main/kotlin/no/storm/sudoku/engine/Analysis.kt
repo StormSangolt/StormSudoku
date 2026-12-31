@@ -132,12 +132,12 @@ object Analyst {
         for (e in game.events) {
             if (e.kind == EventKind.WRONG) mistakes++
             if (e.kind.isTip) tips += e.kind
-            val solves = e.kind.setsCell && e.digit == game.solution[e.cell]
+            val solves = e.setsCell && e.digit == game.solution[e.cell]
             // A digit that was undone and put back counts only the first time.
             if (!solves || solver.values[e.cell] != 0) continue
             val technique = required(solver, e.cell)
             out += Placement(
-                e.t, e.cell, e.digit, e.t - last, technique, mistakes, tips.toList(), e.kind == EventKind.REVEAL,
+                e.t, e.cell, e.digit, e.t - last, technique, mistakes, tips.toList(), EventKind.REVEAL in tips,
             )
             solver.place(e.cell, e.digit)
             last = e.t

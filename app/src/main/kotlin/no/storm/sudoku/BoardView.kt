@@ -67,22 +67,16 @@ class BoardLook(
     val patternDigits: Set<Int> = emptySet(),
     val strikes: Set<Elimination> = emptySet(),
     val flagged: Set<Int> = emptySet(),
+    /** Open cells that are ruled out, marked with a cross. */
+    val closed: Set<Int> = emptySet(),
+    /** Digits shown in a cell without being entered. */
+    val ghosts: Map<Int, Int> = emptyMap(),
     /** 0..1 per cell, or -1 for no value. */
     val heat: FloatArray? = null,
     val hidden: Boolean = false,
 )
 
 fun Step.regionCells(): Set<Int> = units.flatMap { Grid.units[it].toList() }.toSet()
-
-fun BoardLook.explaining(step: Step, candidates: List<Int>) = BoardLook(
-    values, givens, wrong,
-    notes = if (step.isPlacement) notes else candidates,
-    pattern = step.cells.toSet(),
-    secondPattern = step.otherCells.toSet(),
-    region = step.regionCells(),
-    patternDigits = step.digits.toSet(),
-    strikes = step.eliminations.toSet(),
-)
 
 /** Short-lived motion on the board: gusts that roll out from a cell, and digits that land. */
 class Waves {
@@ -312,6 +306,16 @@ private fun DrawScope.drawContent(
                 ink, topLeft + Offset(m, geo.cell - m), topLeft + Offset(geo.cell - m, m), geo.hair * 2.2f, StrokeCap.Round,
             )
         }
+    } else if (c in look.ghosts) {
+        val layout = medium[look.ghosts.getValue(c) - 1]
+        drawText(
+            layout, ink, topLeft + Offset((geo.cell - layout.size.width) / 2, (geo.cell - layout.size.height) / 2), alpha = 0.62f,
+        )
+    } else if (c in look.closed) {
+        val m = geo.cell * 0.36f
+        val pen = geo.hair * 1.8f
+        drawLine(palette.muted, topLeft + Offset(m, m), topLeft + Offset(geo.cell - m, geo.cell - m), pen, StrokeCap.Round)
+        drawLine(palette.muted, topLeft + Offset(m, geo.cell - m), topLeft + Offset(geo.cell - m, m), pen, StrokeCap.Round)
     } else if (look.notes.isNotEmpty() && look.notes[c] != 0) {
         for (d in Grid.digits(look.notes[c])) {
             val struck = look.strikes.any { it.cell == c && it.digit == d }
