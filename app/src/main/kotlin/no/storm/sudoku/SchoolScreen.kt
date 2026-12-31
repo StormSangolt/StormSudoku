@@ -1,13 +1,14 @@
 package no.storm.sudoku
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -17,6 +18,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
@@ -37,17 +40,50 @@ fun SchoolScreen(model: AppModel) {
             color = palette.muted,
         )
         for (level in Level.entries) {
-            val accent = palette.accent(level)
-            Box(Modifier.fillMaxWidth().background(accent.fill).padding(horizontal = 20.dp, vertical = 6.dp)) {
-                Label(stringResource(level.title), Type.strong, Modifier.semantics { heading() }, accent.ink)
-            }
-            for (t in Technique.entries.filter { it.level == level }) Row(
-                Modifier.fillMaxWidth().press { model.open(Screen.Learn(t)) }.heightIn(min = 54.dp).padding(horizontal = 20.dp),
+            Row(
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 20.dp, top = 18.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Label(stringResource(t.title), Type.body, Modifier.weight(1f))
-                if (t in model.settings.lessonsDone) Label(stringResource(R.string.lesson_done), Type.small, color = palette.muted)
+                WindBarb(level, palette.ink, Modifier.size(26.dp))
+                Label(stringResource(level.title), Type.title, Modifier.padding(start = 10.dp).semantics { heading() })
             }
+            for (pair in Technique.entries.filter { it.level == level }.chunked(2)) Row(
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(bottom = 8.dp), Arrangement.spacedBy(8.dp),
+            ) {
+                for (t in pair) TechniqueTile(t, t in model.settings.lessonsDone, Modifier.weight(1f)) { model.open(Screen.Learn(t)) }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+/** Shows the shape of the technique itself, taken from its first example. */
+@Composable
+private fun TechniqueTile(technique: Technique, done: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val palette = LocalPalette.current
+    val step = remember(technique) { PuzzleBank.lessons.getValue(technique)[0].step }
+    val region = remember(step) { step.regionCells() }
+    Row(
+        modifier.press(onClick = onClick).background(palette.cell, Soft).padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Canvas(Modifier.size(54.dp)) {
+            val gap = 2.dp.toPx()
+            val u = (size.width - gap * 2) / 9
+            for (c in 0..80) {
+                val center = Offset((c % 9 + 0.5f) * u + c % 9 / 3 * gap, (c / 9 + 0.5f) * u + c / 27 * gap)
+                val hit = c in step.cells
+                val out = step.eliminations.any { it.cell == c } || c in step.otherCells
+                when {
+                    hit -> drawCircle(palette.accent.fill, u * 0.62f, center)
+                    out -> drawCircle(palette.ink, u * 0.42f, center, style = Stroke(1.3.dp.toPx()))
+                    else -> drawCircle(palette.ink, u * 0.16f, center, alpha = if (c in region) 0.75f else 0.28f)
+                }
+            }
+        }
+        Column(Modifier.padding(start = 12.dp)) {
+            Label(stringResource(technique.title), Type.strong, maxLines = 2)
+            if (done) Label(stringResource(R.string.lesson_done), Type.small, color = palette.muted)
         }
     }
 }
@@ -56,7 +92,7 @@ fun SchoolScreen(model: AppModel) {
 @Composable
 fun LearnScreen(model: AppModel, technique: Technique) {
     val palette = LocalPalette.current
-    val accent = palette.accent(technique.level)
+    val accent = palette.accent
     val res = LocalResources.current
     val view = LocalView.current
     val lessons = remember(technique) { PuzzleBank.lessons.getValue(technique) }
@@ -82,7 +118,7 @@ fun LearnScreen(model: AppModel, technique: Technique) {
             }
         }
         BoardView(
-            look, accent, Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            look, accent, Modifier.fillMaxWidth().padding(horizontal = 8.dp),
             onTap = if (step != null) null else { cell ->
                 if (values[cell] == 0) {
                     val hit = lesson.answer(cell)
@@ -104,7 +140,7 @@ fun LearnScreen(model: AppModel, technique: Technique) {
             else -> stringResource(if (technique.isSingle) R.string.lesson_find_place else R.string.lesson_find_strike)
         }
         Label(text, modifier = Modifier.padding(20.dp))
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), Arrangement.spacedBy(1.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), Arrangement.spacedBy(8.dp)) {
             if (step == null) Block(stringResource(R.string.lesson_show), Modifier.weight(1f)) { found = lesson.step }
             else if (index < lessons.lastIndex) Block(
                 stringResource(if (index == 0) R.string.lesson_try else R.string.lesson_next),

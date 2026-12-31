@@ -13,12 +13,12 @@
     <string name="school">Techniques</string>
     <string name="stats">Statistics</string>
     <string name="options">Settings</string>
-    <string name="daily">Today’s sudoku</string>
     <string name="daily_short">Today</string>
     <string name="daily_done">Solved with %1$d points</string>
     <string name="resume_at">Continue from %1$s</string>
     <string name="best">Best time %1$s</string>
     <string name="suits_you">Your level right now</string>
+    <string name="no_rounds">No rounds yet</string>
     <string name="undo">Undo</string>
     <string name="erase">Erase</string>
     <string name="notes">Notes</string>
@@ -94,7 +94,7 @@
     <string name="e_skyscraper">In %1$s and %2$s, %3$s has just two places each, and two of those see each other. So %3$s is at %4$s or %5$s. Cells that see both cannot have it.</string>
     <string name="e_xy_wing">The pivot is %1$s. Whichever of its two candidates is right, either %2$s or %3$s becomes %4$s. Cells that see both cannot have %4$s.</string>
     <string name="e_coloring_trap">Either every cell in one colour is %1$s, or every cell in the other is. The struck candidates see both colours, so they must be wrong.</string>
-    <string name="e_coloring_wrap">Two of the grey cells see each other and cannot both be %1$s. So the whole grey colour is false.</string>
+    <string name="e_coloring_wrap">Two of the faintly marked cells see each other and cannot both be %1$s. So that whole colour is false.</string>
     <string name="e_xy_chain">The chain runs through %4$d cells, from %1$s to %2$s. If one end is not %3$s, the other must be. Cells that see both ends cannot have %3$s.</string>
     <string name="school_text">Each technique has one worked example and three boards where you find it yourself.</string>
     <string name="lesson_done">Practised</string>
@@ -130,7 +130,7 @@
     <string name="replay">The round again</string>
     <string name="replay_text">Drag the timeline. The stronger the colour, the longer you thought before that cell.</string>
     <string name="replay_position">Timeline, %1$s</string>
-    <string name="replay_legend">Tall bars are long pauses. A red stroke is a mistake, a blue square is a tip.</string>
+    <string name="replay_legend">Each peak is a pause. A stroke below the line is a mistake, a dot is a tip.</string>
     <string name="replay_now">%1$s: %2$d at %3$s, after %4$s</string>
     <string name="stuck">Where you got stuck</string>
     <string name="stuck_none">No long stops. You kept a steady pace all the way.</string>
@@ -162,7 +162,7 @@
     <string name="o_same_text">Shows every cell with the same digit as the one you chose</string>
     <string name="o_controls">Ways to play faster</string>
     <string name="o_controls_text">Hold a cell, slide to the digit and let go. Hold a digit below the board to lock it, then tap the cells that should have it. Tap the clock to pause.</string>
-    <string name="o_font">Typeface: Schibsted Grotesk, SIL Open Font License 1.1</string>
+    <string name="o_font">Typeface: Archivo, SIL Open Font License 1.1</string>
     <plurals name="streak">
         <item quantity="one">%1$d day in a row</item>
         <item quantity="other">%1$d days in a row</item>

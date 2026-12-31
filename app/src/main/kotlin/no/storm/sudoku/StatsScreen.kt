@@ -1,11 +1,9 @@
 package no.storm.sudoku
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
@@ -29,11 +28,8 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import no.storm.sudoku.engine.Level
 import no.storm.sudoku.engine.Scoring
 import no.storm.sudoku.engine.Summary
 import java.time.Instant
@@ -47,35 +43,19 @@ private const val LIST_ROUNDS = 50
 @Composable
 fun StatsScreen(model: AppModel) {
     val palette = LocalPalette.current
-    var level by remember { mutableStateOf(model.history.maxByOrNull { it.finishedAt }?.level ?: Level.EASY) }
+    val level = model.statsLevel
     val rounds = remember(level, model.history) { model.history.filter { it.level == level }.sortedBy { it.finishedAt } }
-    val accent = palette.accent(level)
+    val accent = palette.accent
 
     Page(stringResource(R.string.stats), model::back) {
-        Row(Modifier.fillMaxWidth()) {
-            for (l in Level.entries) {
-                val a = palette.accent(l)
-                val on = l == level
-                Column(
-                    Modifier.weight(1f).press { level = l }.semantics { selected = on },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Box(Modifier.fillMaxWidth().height(34.dp), Alignment.BottomCenter) {
-                        Box(Modifier.fillMaxWidth().height(if (on) 34.dp else 12.dp).background(a.fill))
-                    }
-                    Label(
-                        stringResource(l.title), Type.small, Modifier.padding(vertical = 8.dp, horizontal = 2.dp),
-                        if (on) palette.ink else palette.muted, TextAlign.Center, maxLines = 1,
-                    )
-                }
-            }
-        }
+        LevelScale(level.ordinal.toFloat(), Modifier.padding(horizontal = 8.dp)) { model.statsLevel = it }
+        Label(stringResource(level.title), Type.level, Modifier.padding(horizontal = 20.dp).padding(top = 14.dp))
         if (rounds.isEmpty()) {
             Label(
                 stringResource(R.string.stats_empty, stringResource(level.title)),
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 24.dp),
             )
-            Block(stringResource(R.string.play), Modifier.fillMaxWidth(), accent.fill, accent.ink) { model.playAgain(level) }
+            Block(stringResource(R.string.play), Modifier.fillMaxWidth().padding(horizontal = 8.dp), accent.fill, accent.ink) { model.playAgain(level) }
             return@Page
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp)) {
@@ -170,11 +150,10 @@ private fun Trend(
         val path = Path().apply {
             for (i in rounds.indices) point(i).let { if (i == 0) moveTo(it.x, it.y) else lineTo(it.x, it.y) }
         }
-        drawPath(path, palette.ink, style = Stroke(2.dp.toPx(), join = StrokeJoin.Round))
+        drawPath(path, accent.fill, style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
         val p = point(shown)
         drawRect(palette.line, Offset(p.x, r), Size(1.dp.toPx(), h))
         drawCircle(palette.ground, r + 2.dp.toPx(), p)
-        drawCircle(palette.ink, r, p)
-        drawCircle(accent.fill, r - 1.5.dp.toPx(), p)
+        drawCircle(accent.fill, r, p)
     }
 }

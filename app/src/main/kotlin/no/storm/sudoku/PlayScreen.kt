@@ -1,6 +1,15 @@
 package no.storm.sudoku
 
 import android.os.SystemClock
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
@@ -75,7 +84,7 @@ import no.storm.sudoku.engine.Scoring
 fun PlayScreen(model: AppModel, slot: String) {
     val palette = LocalPalette.current
     val game = model.boards.getValue(slot)
-    val accent = palette.accent(game.level)
+    val accent = palette.accent
     val view = LocalView.current
     val scope = rememberCoroutineScope()
     val waves = remember { Waves() }
@@ -87,7 +96,7 @@ fun PlayScreen(model: AppModel, slot: String) {
     val settings = model.settings
     val panel = model.panel
 
-    StatusBarInk(accent.darkInk())
+    StatusBarInk(!palette.dark)
     DisposableEffect(Unit) {
         view.keepScreenOn = true
         onDispose { view.keepScreenOn = false }
@@ -112,7 +121,7 @@ fun PlayScreen(model: AppModel, slot: String) {
             selected = null
             model.feedback.play(Cue.WIN, view, settings)
             scope.launch {
-                waves.run(cell, (0..80).toSet(), accent.fill, 1100)
+                waves.run(cell, (0..80).toSet(), 1100)
                 model.showResult(slot)
             }
             return
@@ -126,8 +135,9 @@ fun PlayScreen(model: AppModel, slot: String) {
         } else if (after.values[cell] != before.values[cell] && after.isLocked(cell)) {
             val done = Grid.unitsOf[cell].map { Grid.units[it] }.filter { u -> u.all { after.isLocked(it) } }
             model.feedback.play(if (done.isEmpty()) Cue.PLACE else Cue.UNIT, view, settings)
+            scope.launch { waves.land(cell) }
             if (done.isNotEmpty()) scope.launch {
-                waves.run(cell, done.flatMap { it.toList() }.toSet(), accent.fill, 650)
+                waves.run(cell, done.flatMap { it.toList() }.toSet(), 650)
             }
             if (held != 0 && after.remaining(held) == 0) held = 0
         } else if (after != before) model.feedback.play(Cue.TICK, view, settings)
@@ -256,7 +266,7 @@ fun PlayScreen(model: AppModel, slot: String) {
 
     val header: @Composable () -> Unit = {
         Header(
-            model, game, slot, accent,
+            model, game, slot,
             onPause = {
                 if (!closing) {
                     if (panel == Panel.Paused) model.panel = Panel.Pad
@@ -266,7 +276,14 @@ fun PlayScreen(model: AppModel, slot: String) {
         )
     }
 
+    // Every mistake makes the weather worse; finishing the board calms it.
+    val wind by animateFloatAsState(
+        if (closing) 0f else 0.18f + game.level.ordinal * 0.09f + game.mistakes.coerceAtMost(4) * 0.13f,
+        spring(0.6f, 60f), label = "wind",
+    )
     BoxWithConstraints(Modifier.fillMaxSize()) {
+        val upright = maxWidth <= maxHeight
+        Isobars({ wind }, palette.ink, Modifier.fillMaxSize(), if (upright) Offset(0.5f, 0.36f) else Offset(0.25f, 0.55f))
         if (maxWidth > maxHeight) {
             Column {
                 header()
@@ -285,7 +302,7 @@ fun PlayScreen(model: AppModel, slot: String) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 header()
                 // Leaves room for the keys on squarish screens such as unfolded phones.
-                val side = minOf(this@BoxWithConstraints.maxWidth - 8.dp, this@BoxWithConstraints.maxHeight - 330.dp)
+                val side = minOf(this@BoxWithConstraints.maxWidth - 16.dp, this@BoxWithConstraints.maxHeight - 330.dp)
                 board(Modifier.padding(top = 4.dp).width(side))
                 controls(
                     Modifier.widthIn(max = 620.dp).fillMaxWidth().weight(1f)
@@ -297,37 +314,39 @@ fun PlayScreen(model: AppModel, slot: String) {
 }
 
 @Composable
-private fun Header(model: AppModel, game: Game, slot: String, accent: Accent, onPause: () -> Unit) {
+private fun Header(model: AppModel, game: Game, slot: String, onPause: () -> Unit) {
+    val palette = LocalPalette.current
     Row(
-        Modifier.fillMaxWidth().background(accent.fill)
+        Modifier.fillMaxWidth()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-            .padding(end = 8.dp),
+            .padding(end = 8.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BackArrow(accent.ink, model::back)
+        BackArrow(palette.ink, model::back)
         Label(
             stringResource(if (slot == AppModel.DAILY) R.string.daily_short else game.level.title),
-            Type.title, Modifier.weight(1f), accent.ink, maxLines = 1,
+            Type.title, Modifier.weight(1f), maxLines = 1,
         )
         val mistakes = pluralStringResource(R.plurals.mistakes, game.mistakes, game.mistakes)
-        if (game.mistakes > Game.MISTAKE_LIMIT) {
-            Label(mistakes, Type.small, color = accent.ink)
-        } else Canvas(Modifier.size(62.dp, 14.dp).semantics { contentDescription = mistakes }) {
-            val w = 14.dp.toPx()
+        if (game.mistakes > Game.MISTAKE_LIMIT) Label(mistakes, Type.small)
+        else Canvas(Modifier.size(50.dp, 16.dp).semantics { contentDescription = mistakes }) {
+            // Four strokes; a mistake turns one into a cross.
             for (i in 0 until Game.MISTAKE_LIMIT) {
-                val x = i * 16.dp.toPx()
-                drawRect(accent.ink, Offset(x, 0f), Size(w, w), alpha = if (i < game.mistakes) 1f else 0.22f)
-                if (i < game.mistakes) {
-                    val m = w * 0.25f
-                    drawLine(accent.fill, Offset(x + m, w - m), Offset(x + w - m, m), 2.dp.toPx())
-                }
+                val x = i * 13.dp.toPx() + 2.dp.toPx()
+                val hit = i < game.mistakes
+                val w = 7.dp.toPx()
+                val pen = 2.5.dp.toPx()
+                val top = 3.dp.toPx()
+                val foot = size.height - top
+                drawLine(palette.ink, Offset(x, foot), Offset(x + w, top), pen, StrokeCap.Round, alpha = if (hit) 1f else 0.3f)
+                if (hit) drawLine(palette.ink, Offset(x, top), Offset(x + w, foot), pen, StrokeCap.Round)
             }
         }
         val pause = stringResource(R.string.pause)
         Box(
             Modifier.press(label = pause, onClick = onPause).heightIn(min = 52.dp).padding(horizontal = 14.dp),
             Alignment.Center,
-        ) { Label(time(model.clock), Type.clock, color = accent.ink, maxLines = 1) }
+        ) { Label(time(model.clock), Type.clock, maxLines = 1) }
     }
 }
 
@@ -338,36 +357,52 @@ private fun Pad(
     onErase: () -> Unit, onUndo: () -> Unit, onTips: () -> Unit, onHelpSeen: () -> Unit,
 ) {
     val palette = LocalPalette.current
-    Column(Modifier.fillMaxSize().padding(4.dp), Arrangement.spacedBy(4.dp, Alignment.Bottom)) {
-        if (showHelp) {
-            Label(
-                stringResource(R.string.slide_help), Type.small,
-                Modifier.press(onClick = onHelpSeen).padding(horizontal = 12.dp, vertical = 6.dp), palette.muted,
-            )
-        }
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(1.dp)) {
-            val cell = Modifier.weight(1f)
-            Block(stringResource(R.string.undo), cell, onClick = onUndo)
-            Block(
-                stringResource(R.string.notes), cell.semantics { stateDescription = if (noting) "on" else "off" },
+    Column(Modifier.fillMaxSize().padding(8.dp), Arrangement.spacedBy(8.dp, Alignment.Bottom)) {
+        if (showHelp) Label(
+            stringResource(R.string.slide_help), Type.small,
+            Modifier.press(onClick = onHelpSeen).background(palette.ground, Soft).padding(horizontal = 12.dp, vertical = 6.dp),
+            palette.muted,
+        )
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+            val key = Modifier.weight(1f)
+            Tool(Sign.UNDO, R.string.undo, key, palette.cell, palette.ink, onClick = onUndo)
+            Tool(
+                Sign.NOTE, R.string.notes, key.semantics { stateDescription = if (noting) "on" else "off" },
                 if (noting) accent.fill else palette.cell, if (noting) accent.ink else palette.ink, onNoting,
             )
-            Block(stringResource(R.string.tips), cell, palette.ink, palette.ground, onTips)
+            Tool(Sign.TIP, R.string.tips, key, palette.ink, palette.ground, onTips)
         }
-        for (row in 0..1) Row(Modifier.fillMaxWidth().weight(1f, fill = false), Arrangement.spacedBy(1.dp)) {
-            for (d in if (row == 0) 1..5 else 6..9) {
-                DigitKey(d, game.remaining(d), d == held, noting, accent, Modifier.weight(1f), { onDigit(d) }, { onHold(d) })
+        Column(
+            Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 220.dp).background(palette.cell, Soft).padding(4.dp),
+        ) {
+            for (row in 0..1) Row(Modifier.fillMaxWidth().weight(1f)) {
+                for (d in if (row == 0) 1..5 else 6..9) DigitKey(
+                    d, game.remaining(d), d == held, noting, accent, Modifier.weight(1f), { onDigit(d) }, { onHold(d) },
+                )
+                if (row == 1) {
+                    val erase = stringResource(R.string.erase)
+                    Box(
+                        Modifier.weight(1f).fillMaxHeight().press(onClick = onErase).semantics { contentDescription = erase },
+                        Alignment.Center,
+                    ) { SignIcon(Sign.ERASE, palette.ink, Modifier.size(28.dp)) }
+                }
             }
-            if (row == 1) Box(
-                Modifier.weight(1f).press(onClick = onErase).background(palette.cell)
-                    .heightIn(min = 60.dp, max = 116.dp).fillMaxHeight(),
-                Alignment.Center,
-            ) { Label(stringResource(R.string.erase), Type.strong, maxLines = 1) }
         }
     }
 }
 
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun Tool(sign: Sign, text: Int, modifier: Modifier, fill: Color, ink: Color, onClick: () -> Unit) {
+    Row(
+        modifier.press(onClick = onClick).background(fill, Soft).heightIn(min = 54.dp),
+        Arrangement.Center, Alignment.CenterVertically,
+    ) {
+        SignIcon(sign, ink, Modifier.size(20.dp))
+        Label(stringResource(text), Type.strong, Modifier.padding(start = 8.dp), ink, maxLines = 1)
+    }
+}
+
+/** The ring around a digit shrinks as it is placed, and is gone when all nine are down. */
 @Composable
 private fun DigitKey(
     digit: Int, left: Int, held: Boolean, noting: Boolean, accent: Accent,
@@ -375,25 +410,38 @@ private fun DigitKey(
 ) {
     val palette = LocalPalette.current
     val used = left <= 0
-    val ink = if (held) accent.ink else if (used) palette.line else palette.ink
     val name = pluralStringResource(R.plurals.digit_left, left, digit, left)
-    Column(
-        modifier.background(if (held) accent.fill else palette.cell)
-            .combinedClickable(enabled = !used, onLongClick = onHold, onClick = onClick)
-            .heightIn(min = 60.dp, max = 116.dp).fillMaxHeight()
-            .semantics(mergeDescendants = true) { contentDescription = name },
-        Arrangement.Center, Alignment.CenterHorizontally,
-    ) {
-        Column(Modifier.clearAndSetSemantics { }, horizontalAlignment = Alignment.CenterHorizontally) {
-            Label(digit.toString(), if (noting) Type.title else Type.display, color = ink)
-            // One tick for each of this digit still to place.
-            Canvas(Modifier.size(35.dp, 4.dp)) {
-                val s = 3.dp.toPx()
-                val step = 4.dp.toPx()
-                val start = (size.width - left * step + (step - s)) / 2
-                repeat(left) { drawRect(ink, Offset(start + it * step, 0f), Size(s, s), alpha = 0.6f) }
+    val source = remember { MutableInteractionSource() }
+    val down by source.collectIsPressedAsState()
+    val size by animateFloatAsState(if (down) 0.84f else 1f, spring(0.45f, 1500f), label = "key")
+    val sweep by animateFloatAsState(left / 9f, spring(0.8f, 200f), label = "left")
+    Box(
+        modifier.fillMaxHeight()
+            .combinedClickable(source, null, enabled = !used, onLongClick = onHold, onClick = onClick)
+            .semantics(mergeDescendants = true) { contentDescription = name }
+            .graphicsLayer {
+                scaleX = size
+                scaleY = size
             }
-        }
+            .drawBehind {
+                val r = minOf(this.size.minDimension / 2 - 4.dp.toPx(), 29.dp.toPx())
+                if (held || down) drawCircle(accent.fill, r)
+                val pen = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round)
+                val box = Size(r * 2, r * 2)
+                val at = Offset(this.size.width / 2 - r, this.size.height / 2 - r)
+                if (!used) {
+                    drawCircle(palette.ink, r, alpha = 0.1f, style = pen)
+                    drawArc(accent.fill, -90f, sweep * 360f, false, at, box, style = pen)
+                }
+            },
+        Alignment.Center,
+    ) {
+        Label(
+            digit.toString(),
+            if (noting) Type.digit.copy(fontSize = 19.sp) else Type.digit.copy(fontWeight = FontWeight.Bold),
+            Modifier.clearAndSetSemantics { },
+            if (held || down) accent.ink else if (used) palette.line else palette.ink,
+        )
     }
 }
 
@@ -401,8 +449,8 @@ private fun DigitKey(
 private fun TipMenu(accent: Accent, onClose: () -> Unit, onPick: (EventKind) -> Unit) {
     val palette = LocalPalette.current
     Column(
-        Modifier.fillMaxSize().padding(4.dp).verticalScroll(rememberScrollState()),
-        Arrangement.spacedBy(1.dp),
+        Modifier.fillMaxSize().padding(8.dp).verticalScroll(rememberScrollState()),
+        Arrangement.spacedBy(6.dp),
     ) {
         for ((kind, title, text) in listOf(
             Triple(EventKind.NUDGE, R.string.tip_nudge, R.string.tip_nudge_text),
@@ -411,7 +459,7 @@ private fun TipMenu(accent: Accent, onClose: () -> Unit, onPick: (EventKind) -> 
             Triple(EventKind.CHECK, R.string.tip_check, R.string.tip_check_text),
         )) {
             Row(
-                Modifier.fillMaxWidth().press { onPick(kind) }.background(palette.cell)
+                Modifier.fillMaxWidth().press { onPick(kind) }.background(palette.cell, Soft)
                     .padding(horizontal = 16.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -422,7 +470,7 @@ private fun TipMenu(accent: Accent, onClose: () -> Unit, onPick: (EventKind) -> 
                 Label("−${Scoring.tipCost(kind)}", Type.strong, Modifier.padding(start = 12.dp), palette.muted)
             }
         }
-        Block(stringResource(R.string.close), Modifier.fillMaxWidth(), palette.ground, onClick = onClose)
+        Block(stringResource(R.string.close), Modifier.fillMaxWidth(), Color.Transparent, onClick = onClose)
     }
 }
 
@@ -431,16 +479,16 @@ private fun Told(
     text: String, accent: Accent, act: String?, onAct: () -> Unit, title: String? = null, onClose: () -> Unit,
 ) {
     val palette = LocalPalette.current
-    Column(Modifier.fillMaxSize().padding(4.dp)) {
+    Column(Modifier.fillMaxSize().padding(8.dp), Arrangement.spacedBy(8.dp)) {
         Column(
-            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+            Modifier.weight(1f, fill = false).fillMaxWidth().background(palette.cell, Soft).verticalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp, vertical = 16.dp),
             Arrangement.spacedBy(4.dp),
         ) {
             if (title != null) Label(title, Type.title)
             Label(text)
         }
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(1.dp)) {
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
             Block(stringResource(R.string.close), Modifier.weight(1f), onClick = onClose)
             if (act != null) Block(act, Modifier.weight(1f), accent.fill, accent.ink, onAct)
         }
@@ -453,12 +501,12 @@ private fun Choice(
     first: String, onFirst: () -> Unit, second: String?, onSecond: () -> Unit,
 ) {
     val palette = LocalPalette.current
-    Column(Modifier.fillMaxSize().padding(4.dp)) {
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp)) {
+    Column(Modifier.fillMaxSize().padding(8.dp), Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.weight(1f, fill = false).fillMaxWidth().background(palette.cell, Soft).verticalScroll(rememberScrollState()).padding(18.dp)) {
             Label(title, Type.display)
             Label(text, modifier = Modifier.padding(top = 6.dp), color = palette.muted)
         }
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(1.dp)) {
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
             if (second != null) Block(second, Modifier.weight(1f), onClick = onSecond)
             Block(first, Modifier.weight(1f), accent.fill, accent.ink, onFirst)
         }

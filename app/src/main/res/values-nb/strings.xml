@@ -12,12 +12,12 @@
     <string name="school">Teknikker</string>
     <string name="stats">Statistikk</string>
     <string name="options">Innstillinger</string>
-    <string name="daily">Dagens sudoku</string>
     <string name="daily_short">Dagens</string>
     <string name="daily_done">Løst med %1$d poeng</string>
     <string name="resume_at">Fortsett fra %1$s</string>
     <string name="best">Beste tid %1$s</string>
     <string name="suits_you">Passer deg nå</string>
+    <string name="no_rounds">Ingen runder ennå</string>
     <string name="undo">Angre</string>
     <string name="erase">Slett</string>
     <string name="notes">Notat</string>
@@ -93,7 +93,7 @@
     <string name="e_skyscraper">I %1$s og %2$s har %3$s bare to plasser hver, og to av dem ser hverandre. Derfor må %3$s stå på %4$s eller %5$s. Ruter som ser begge, kan ikke ha tallet.</string>
     <string name="e_xy_wing">Midtruten er %1$s. Uansett hvilken av de to kandidatene som er riktig der, blir %2$s eller %3$s til %4$s. Ruter som ser begge, kan ikke ha %4$s.</string>
     <string name="e_coloring_trap">Enten har alle rutene i den ene fargen %1$s, eller så har alle i den andre det. De strøkne kandidatene ser begge fargene og må være feil.</string>
-    <string name="e_coloring_wrap">To av de grå rutene ser hverandre og kan ikke begge ha %1$s. Derfor er hele den grå fargen feil.</string>
+    <string name="e_coloring_wrap">To av de svakt markerte rutene ser hverandre og kan ikke begge ha %1$s. Derfor er hele den fargen feil.</string>
     <string name="e_xy_chain">Kjeden går gjennom %4$d ruter, fra %1$s til %2$s. Hvis den ene enden ikke er %3$s, må den andre være det. Ruter som ser begge endene, kan ikke ha %3$s.</string>
     <string name="school_text">Hver teknikk har ett forklart eksempel og tre brett der du finner den selv.</string>
     <string name="lesson_done">Øvd</string>
@@ -129,7 +129,7 @@
     <string name="replay">Runden om igjen</string>
     <string name="replay_text">Dra i tidslinjen. Jo sterkere farge, desto lenger tenkte du før ruten.</string>
     <string name="replay_position">Tidslinje, %1$s</string>
-    <string name="replay_legend">Høye streker er lange pauser. Rød strek er en feil, blå firkant er et tips.</string>
+    <string name="replay_legend">Hver topp er en pause. Strek under linjen er en feil, prikk er et tips.</string>
     <string name="replay_now">%1$s: %2$d på %3$s, etter %4$s</string>
     <string name="stuck">Her stoppet det opp</string>
     <string name="stuck_none">Ingen lange stopp. Du holdt jevn fart hele veien.</string>
@@ -161,7 +161,7 @@
     <string name="o_same_text">Viser alle ruter med samme tall som den du har valgt</string>
     <string name="o_controls">Slik spiller du raskere</string>
     <string name="o_controls_text">Hold på en rute, skyv fingeren til tallet og slipp. Hold på et tall under brettet for å låse det, og trykk så på rutene som skal ha det. Trykk på klokka for pause.</string>
-    <string name="o_font">Skrift: Schibsted Grotesk, SIL Open Font License 1.1</string>
+    <string name="o_font">Skrift: Archivo, SIL Open Font License 1.1</string>
     <plurals name="streak">
         <item quantity="one">%1$d dag på rad</item>
         <item quantity="other">%1$d dager på rad</item>

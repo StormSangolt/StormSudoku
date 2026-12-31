@@ -34,6 +34,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
@@ -65,31 +69,32 @@ fun ResultScreen(model: AppModel, id: String, fresh: Boolean) {
         }
         return
     }
-    val accent = palette.accent(game.level)
-    StatusBarInk(accent.darkInk())
+    val accent = palette.accent
+    StatusBarInk(!palette.dark)
     val report by produceState<Report?>(null, id) { value = withContext(Dispatchers.Default) { Analyst.report(game) } }
     var at by remember { mutableFloatStateOf(1f) }
 
     Column(Modifier.fillMaxSize()) {
-        Spacer(Modifier.fillMaxWidth().background(accent.fill).windowInsetsTopHeight(WindowInsets.statusBars))
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             val r = report
-            Box(Modifier.fillMaxWidth().background(accent.fill)) {
-                Column(Modifier.widthIn(max = 620.dp).fillMaxWidth()) {
+            // The weather of the round: a clean one is still air, a rough one a storm.
+            val summary = remember(id) { Analyst.summary(game, 0) }
+            Box(Modifier.fillMaxWidth()) {
+                Isobars({ 1.15f - summary.score / 100f }, palette.ink, Modifier.matchParentSize(), Offset(0.78f, 0.42f))
+                Column(Modifier.statusBarsPadding().widthIn(max = 620.dp).fillMaxWidth()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        BackArrow(accent.ink, model::back)
-                        Label(stringResource(game.level.title), Type.title, color = accent.ink)
+                        BackArrow(palette.ink, model::back)
+                        Label(stringResource(game.level.title), Type.title, color = palette.ink)
                     }
-                    val summary = remember(id) { Analyst.summary(game, 0) }
-                    Row(Modifier.padding(start = 16.dp, end = 20.dp, bottom = 16.dp), verticalAlignment = Alignment.Bottom) {
-                        Label(Scoring.grade(summary.score).name, Type.huge, color = accent.ink)
+                    Row(Modifier.padding(start = 16.dp, end = 20.dp, top = 24.dp, bottom = 12.dp), verticalAlignment = Alignment.Bottom) {
+                        Label(Scoring.grade(summary.score).name, Type.huge, color = palette.ink)
                         Column(Modifier.padding(start = 18.dp, bottom = 10.dp)) {
-                            Label(stringResource(Scoring.grade(summary.score).verdict), Type.title, color = accent.ink)
-                            Label(stringResource(R.string.points_of, summary.score), Type.body, color = accent.ink)
-                            Label(time(game.elapsed), Type.body, color = accent.ink)
+                            Label(stringResource(Scoring.grade(summary.score).verdict), Type.title, color = palette.ink)
+                            Label(stringResource(R.string.points_of, summary.score), Type.body, color = palette.ink)
+                            Label(time(game.elapsed), Type.body, color = palette.ink)
                         }
                     }
                 }
@@ -107,14 +112,13 @@ fun ResultScreen(model: AppModel, id: String, fresh: Boolean) {
                 Techniques(model, r)
             }
         }
-        Row(Modifier.fillMaxWidth().background(palette.cell).windowInsetsPadding(WindowInsets.navigationBars)) {
+        Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(if (fresh) 8.dp else 0.dp), Arrangement.spacedBy(8.dp)) {
             if (fresh) {
                 Block(stringResource(R.string.home), Modifier.weight(1f), onClick = model::home)
                 val next = model.suggested
-                val color = palette.accent(next)
                 Block(
                     stringResource(R.string.next_board, stringResource(next.title)),
-                    Modifier.weight(1.6f), color.fill, color.ink,
+                    Modifier.weight(1.6f), accent.fill, accent.ink,
                 ) { model.playAgain(next) }
             }
         }
@@ -177,8 +181,11 @@ private fun Points(title: Int, got: Int, of: Int, detail: String, modifier: Modi
         Label(stringResource(title), Type.small, color = palette.muted)
         Label("$got/$of", Type.title)
         Canvas(Modifier.fillMaxWidth().padding(vertical = 6.dp).height(6.dp)) {
-            drawRect(palette.line)
-            drawRect(palette.ink, size = Size(size.width * got / of, size.height))
+            val y = size.height / 2
+            drawLine(palette.line, Offset(y, y), Offset(size.width - y, y), size.height, StrokeCap.Round)
+            if (got > 0) drawLine(
+                palette.accent.fill, Offset(y, y), Offset((size.width * got / of - y).coerceAtLeast(y), y), size.height, StrokeCap.Round,
+            )
         }
         Label(detail, Type.small)
     }
@@ -207,11 +214,11 @@ private fun Replay(game: Game, r: Report, accent: Accent, at: Float, onScrub: (F
             values, game.givens, (0..80).filter { values[it] != 0 && values[it] != game.solution[it] }.toSet(), heat = heat,
             flagged = if (at < 1f && latest != null) setOf(latest.cell) else emptySet(),
         ),
-        accent, Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+        accent, Modifier.fillMaxWidth().padding(horizontal = 8.dp),
     )
     val position = stringResource(R.string.replay_position, time(now))
     Canvas(
-        Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 14.dp).height(72.dp)
+        Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 14.dp).height(96.dp)
             .semantics {
                 contentDescription = position
                 progressBarRangeInfo = ProgressBarRangeInfo(at, 0f..1f)
@@ -225,20 +232,30 @@ private fun Replay(game: Game, r: Report, accent: Accent, at: Float, onScrub: (F
                 }
             },
     ) {
-        val base = size.height - 12.dp.toPx()
-        val w = 3.dp.toPx()
-        drawRect(palette.line, Offset(0f, base), Size(size.width, 1.dp.toPx()))
-        for (p in r.placements) {
-            val x = (p.t.toFloat() / total * (size.width - w))
-            val h = (base - 2.dp.toPx()) * (0.06f + 0.94f * sqrt(p.think.toFloat() / longest))
-            drawRect(if (p.t <= now) palette.ink else palette.line, Offset(x, base - h), Size(w, h))
+        // A pause climbs until the digit is placed, so width and height both show how long it was.
+        val base = size.height - 14.dp.toPx()
+        val seen = at * size.width
+        val peaks = Path().apply {
+            moveTo(0f, base)
+            for (p in r.placements) {
+                val from = (p.t - p.think).toFloat() / total * size.width
+                val x = p.t.toFloat() / total * size.width
+                val h = (base - 3.dp.toPx()) * (p.think.toFloat() / longest).coerceAtLeast(0.05f)
+                lineTo(from, base)
+                lineTo(x, base - h)
+                lineTo(x, base)
+            }
+            close()
         }
+        drawPath(peaks, palette.line)
+        clipRect(right = seen) { drawPath(peaks, accent.fill) }
+        drawLine(palette.line, Offset(0f, base), Offset(size.width, base), 1.dp.toPx())
         for (e in game.events) if (e.kind == EventKind.WRONG || e.kind.isTip) {
             val x = e.t.toFloat() / total * (size.width - 6.dp.toPx())
-            val y = base + 4.dp.toPx()
+            val y = base + 6.dp.toPx()
             val s = 6.dp.toPx()
-            if (e.kind == EventKind.WRONG) drawLine(palette.error, Offset(x, y + s), Offset(x + s, y), 2.dp.toPx())
-            else drawRect(palette.entry, Offset(x, y), Size(s, s))
+            if (e.kind == EventKind.WRONG) drawLine(palette.ink, Offset(x, y + s), Offset(x + s, y), 2.5.dp.toPx(), StrokeCap.Round)
+            else drawCircle(palette.ink, s / 2, Offset(x + s / 2, y + s / 2))
         }
         val x = at * size.width
         drawRect(palette.ink, Offset((x - 1.dp.toPx()).coerceAtMost(size.width - 2.dp.toPx()), 0f), Size(2.dp.toPx(), size.height))
@@ -286,7 +303,7 @@ private fun Techniques(model: AppModel, r: Report) {
         Modifier.fillMaxWidth().press { model.open(Screen.Learn(t.technique)) }.padding(horizontal = 20.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(14.dp).background(palette.accent(t.technique.level).fill))
+        WindBarb(t.technique.level, palette.ink, Modifier.size(24.dp))
         Label(stringResource(t.technique.title), Type.body, Modifier.weight(1f).padding(start = 12.dp))
         val status = when (t.fluency) {
             Fluency.FLUENT -> R.string.f_fluent

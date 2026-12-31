@@ -22,13 +22,17 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -36,6 +40,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import no.storm.sudoku.engine.Level
 
 /** Dark or light status bar icons, depending on what lies behind them. */
 @Composable
@@ -46,8 +51,6 @@ fun StatusBarInk(dark: Boolean) {
         WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = dark
     }
 }
-
-fun Accent.darkInk() = ink != Color.White
 
 @Composable
 fun BackArrow(color: Color, onClick: () -> Unit) {
@@ -62,12 +65,11 @@ fun BackArrow(color: Color, onClick: () -> Unit) {
                 lineTo(0f, size.height / 2)
                 lineTo(size.width, size.height)
             }
-            drawPath(path, color, style = Stroke(3.dp.toPx(), cap = StrokeCap.Square))
+            drawPath(path, color, style = Stroke(3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
     }
 }
 
-/** A square-cornered, full-bleed button. Two side by side share a row edge to edge. */
 @Composable
 fun Block(
     text: String,
@@ -77,9 +79,59 @@ fun Block(
     onClick: () -> Unit,
 ) {
     Box(
-        modifier.press(onClick = onClick).background(fill).heightIn(min = 60.dp).padding(horizontal = 14.dp, vertical = 10.dp),
+        modifier.press(onClick = onClick).background(fill, Soft).heightIn(min = 58.dp)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         Alignment.Center,
     ) { Label(text, Type.strong, color = ink, align = TextAlign.Center) }
+}
+
+/** Line drawings on a 24 unit grid. */
+enum class Sign(val path: String) {
+    UNDO("M9 14L4 9L9 4M4 9H14.5A5.5 5.5 0 0 1 14.5 20H11"),
+    ERASE("M9 6H21V18H9L3 12ZM12.5 9.5L17 14.5M17 9.5L12.5 14.5"),
+    NOTE("M4 20L5 15.5L16 4.5L19.5 8L8.5 19ZM13.5 7L17 10.5"),
+    TIP("M13 3L5 13.5H11L10 21L18.5 10.5H12.5Z"),
+}
+
+@Composable
+fun SignIcon(sign: Sign, color: Color, modifier: Modifier = Modifier) {
+    val path = remember(sign) { PathParser().parsePathString(sign.path).toPath() }
+    Canvas(modifier.size(24.dp)) {
+        scale(size.width / 24f, Offset.Zero) {
+            drawPath(path, color, style = Stroke(2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+    }
+}
+
+/** The weather map symbol for wind: more and heavier feathers mean more wind. */
+@Composable
+fun WindBarb(level: Level, color: Color, modifier: Modifier = Modifier) = Canvas(modifier.size(30.dp)) {
+    val u = size.width / 30f
+    val stroke = 2.2f * u
+    val foot = Offset(5 * u, 25 * u)
+    val head = Offset(23 * u, 7 * u)
+    fun along(t: Float) = Offset(head.x + (foot.x - head.x) * t, head.y + (foot.y - head.y) * t)
+    fun feather(t: Float, length: Float) = drawLine(
+        color, along(t), along(t) + Offset(-length * u * 0.35f, -length * u), stroke, StrokeCap.Round,
+    )
+    fun pennant(t: Float) = drawPath(
+        Path().apply {
+            along(t).let { moveTo(it.x, it.y) }
+            (along(t) + Offset(-3 * u, -8.5f * u)).let { lineTo(it.x, it.y) }
+            along(t + 0.24f).let { lineTo(it.x, it.y) }
+            close()
+        },
+        color,
+    )
+    drawLine(color, foot, head, stroke, StrokeCap.Round)
+    drawCircle(color, 2.6f * u, foot)
+    when (level) {
+        Level.EASY -> feather(0.18f, 4.5f)
+        Level.MEDIUM -> feather(0f, 8.5f)
+        Level.HARD -> { feather(0f, 8.5f); feather(0.2f, 8.5f); feather(0.4f, 4.5f) }
+        Level.EXPERT -> { pennant(0f); feather(0.42f, 8.5f) }
+        Level.EXTREME -> { pennant(0f); pennant(0.28f); feather(0.68f, 8.5f) }
+    }
 }
 
 /** Scrolling page with a plain heading row, used by everything except home and play. */

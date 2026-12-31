@@ -66,6 +66,18 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         refreshDaily()
     }
 
+    /** The level in view on the home screen; it also sets the tone of the other pages. */
+    var homeLevel by mutableStateOf(Coach.suggest(history))
+    var statsLevel by mutableStateOf(history.maxByOrNull { it.finishedAt }?.level ?: homeLevel)
+
+    fun toneOf(screen: Screen): Level = when (screen) {
+        is Screen.Play -> boards.getValue(screen.slot).level
+        is Screen.Result -> history.firstOrNull { it.id == screen.id }?.level ?: homeLevel
+        is Screen.Learn -> screen.technique.level
+        Screen.Stats -> statsLevel
+        else -> homeLevel
+    }
+
     val suggested get() = Coach.suggest(history)
     val streak get() = Coach.streak(history, today)
     val dailyResult get() = history.firstOrNull { it.dailyDay == today }
@@ -111,6 +123,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun playAgain(level: Level) {
+        homeLevel = level
         home()
         play(level.name)
     }

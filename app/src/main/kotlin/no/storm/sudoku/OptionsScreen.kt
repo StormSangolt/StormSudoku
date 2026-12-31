@@ -3,7 +3,6 @@ package no.storm.sudoku
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,7 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -30,7 +29,7 @@ fun OptionsScreen(model: AppModel) {
     val s = model.settings
     Page(stringResource(R.string.options), model::back) {
         Label(stringResource(R.string.o_theme), Type.strong, Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp).padding(bottom = 12.dp), Arrangement.spacedBy(1.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(bottom = 12.dp), Arrangement.spacedBy(8.dp)) {
             for ((choice, text) in listOf(
                 ThemeChoice.SYSTEM to R.string.o_theme_system,
                 ThemeChoice.LIGHT to R.string.o_theme_light,
@@ -39,7 +38,7 @@ fun OptionsScreen(model: AppModel) {
                 val on = s.theme == choice
                 Block(
                     stringResource(text), Modifier.weight(1f).semantics { selected = on },
-                    if (on) palette.ink else palette.cell, if (on) palette.ground else palette.ink,
+                    if (on) palette.accent.fill else palette.cell, if (on) palette.accent.ink else palette.ink,
                 ) { model.update(s.copy(theme = choice)) }
             }
         }
@@ -71,8 +70,11 @@ private fun Toggle(title: Int, text: Int?, on: Boolean, onChange: (Boolean) -> U
         Canvas(Modifier.size(48.dp, 26.dp)) {
             val m = 4.dp.toPx()
             val knob = size.height - 2 * m
-            drawRect(lerp(palette.line, palette.ink, x))
-            drawRect(palette.ground, Offset(m + (size.width - knob - 2 * m) * x, m), Size(knob, knob))
+            drawRoundRect(lerp(palette.line, palette.accent.fill, x), cornerRadius = CornerRadius(size.height / 2))
+            drawCircle(
+                lerp(palette.ground, palette.accent.ink, x), knob / 2,
+                Offset(m + knob / 2 + (size.width - knob - 2 * m) * x, size.height / 2),
+            )
         }
     }
 }

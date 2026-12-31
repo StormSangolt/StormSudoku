@@ -20,7 +20,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -87,10 +86,9 @@ fun App(model: AppModel) {
         ThemeChoice.LIGHT -> false
         ThemeChoice.DARK -> true
     }
-    val palette = if (dark) Palette.Dark else Palette.Light
-    CompositionLocalProvider(LocalPalette provides palette) {
+    CompositionLocalProvider(LocalNight provides dark) {
         BackHandler(model.stack.size > 1) { model.back() }
-        SharedTransitionLayout(Modifier.fillMaxSize().background(palette.ground)) {
+        SharedTransitionLayout(Modifier.fillMaxSize().background(Palette.of(model.homeLevel, dark).ground)) {
             val shared = this
             AnimatedContent(
                 model.screen,
@@ -98,9 +96,11 @@ fun App(model: AppModel) {
                 label = "screen",
             ) { screen ->
                 CompositionLocalProvider(LocalScopes provides Scopes(shared, this)) {
-                    Box(Modifier.fillMaxSize()) {
+                    // Home sets its own tone, which follows the finger between levels.
+                    if (screen == Screen.Home) HomeScreen(model)
+                    else Toned(model.toneOf(screen)) {
                         when (screen) {
-                            Screen.Home -> HomeScreen(model)
+                            Screen.Home -> Unit
                             is Screen.Play -> PlayScreen(model, screen.slot)
                             is Screen.Result -> ResultScreen(model, screen.id, screen.fresh)
                             Screen.School -> SchoolScreen(model)

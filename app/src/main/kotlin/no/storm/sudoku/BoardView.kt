@@ -25,7 +25,12 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.spring
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
@@ -79,13 +84,16 @@ fun BoardLook.explaining(step: Step, candidates: List<Int>) = BoardLook(
     strikes = step.eliminations.toSet(),
 )
 
+/** Short-lived motion on the board: gusts that roll out from a cell, and digits that land. */
 class Waves {
-    class Wave(val origin: Int, val cells: Set<Int>, val color: Color, val progress: Animatable<Float, *>)
+    private class Wave(val origin: Int, val cells: Set<Int>, val progress: Animatable<Float, *>)
 
-    val active = mutableStateListOf<Wave>()
+    private val active = mutableStateListOf<Wave>()
+    private var landing by mutableStateOf(-1)
+    private val size = Animatable(1f)
 
-    suspend fun run(origin: Int, cells: Set<Int>, color: Color, millis: Int) {
-        val wave = Wave(origin, cells, color, Animatable(0f))
+    suspend fun run(origin: Int, cells: Set<Int>, millis: Int) {
+        val wave = Wave(origin, cells, Animatable(0f))
         active += wave
         try {
             wave.progress.animateTo(1f, tween(millis, easing = LinearEasing))
@@ -94,17 +102,23 @@ class Waves {
         }
     }
 
-    fun tint(cell: Int): Pair<Color, Float>? {
-        var best: Pair<Color, Float>? = null
-        for (w in active) {
-            if (cell !in w.cells) continue
+    suspend fun land(cell: Int) {
+        landing = cell
+        size.snapTo(1.55f)
+        size.animateTo(1f, spring(0.5f, 900f))
+        landing = -1
+    }
+
+    fun scaleOf(cell: Int) = if (cell == landing) size.value else 1f
+
+    fun tint(cell: Int): Float = active.maxOfOrNull { w ->
+        if (cell !in w.cells) 0f
+        else {
             val d = max(abs(cell / 9 - w.origin / 9), abs(cell % 9 - w.origin % 9)).toFloat()
             val x = w.progress.value * 12f - d
-            val strength = if (x < 0f || x > 4f) 0f else if (x < 1f) x else (4f - x) / 3f
-            if (strength > (best?.second ?: 0f)) best = w.color to strength
+            if (x < 0f || x > 4f) 0f else if (x < 1f) x else (4f - x) / 3f
         }
-        return best
-    }
+    } ?: 0f
 }
 
 /**
@@ -133,17 +147,28 @@ fun BoardView(
     BoxWithConstraints(modifier.aspectRatio(1f).zIndex(if (lens != null) 5f else 0f)) {
         val side = constraints.maxWidth.toFloat()
         val geo = remember(side) { Geometry(side, with(density) { 1.dp.toPx() }) }
-        val digitSize = with(density) { (geo.cell * 0.62f).toSp() }
+        val digitSize = with(density) { (geo.cell * 0.58f).toSp() }
         val noteSize = with(density) { (geo.cell * 0.25f).toSp() }
         val lensSize = with(density) { 26.dp.toSp() }
         fun set(style: androidx.compose.ui.text.TextStyle) =
             (1..9).map { measurer.measure(it.toString(), style) }
 
-        val black = remember(side) { set(Type.body.copy(fontSize = digitSize, lineHeight = digitSize, fontWeight = FontWeight.Black)) }
-        val medium = remember(side) { set(Type.body.copy(fontSize = digitSize, lineHeight = digitSize, fontWeight = FontWeight.Medium)) }
-        val small = remember(side) { set(Type.body.copy(fontSize = noteSize, lineHeight = noteSize, fontWeight = FontWeight.Medium)) }
-        val smallBold = remember(side) { set(Type.body.copy(fontSize = noteSize, lineHeight = noteSize, fontWeight = FontWeight.Black)) }
-        val lensDigits = remember(side) { set(Type.title.copy(fontSize = lensSize, lineHeight = lensSize)) }
+        val black = remember(side) { set(Type.digit.copy(fontSize = digitSize, lineHeight = digitSize, fontWeight = FontWeight.Bold)) }
+        val medium = remember(side) { set(Type.digit.copy(fontSize = digitSize, lineHeight = digitSize)) }
+        val small = remember(side) { set(Type.body.copy(fontSize = noteSize, lineHeight = noteSize)) }
+        val smallBold = remember(side) { set(Type.body.copy(fontSize = noteSize, lineHeight = noteSize, fontWeight = FontWeight.Bold)) }
+        val lensDigits = remember(side) { set(Type.digit.copy(fontSize = lensSize, lineHeight = lensSize, fontWeight = FontWeight.Bold)) }
+
+        // The marker glides to the next cell instead of jumping.
+        val marker = remember(geo) { Animatable(geo.topLeft(look.selected ?: 40), Offset.VectorConverter) }
+        var wasSelected by remember { mutableStateOf(look.selected != null) }
+        LaunchedEffect(look.selected, geo) {
+            val target = look.selected?.let(geo::topLeft)
+            if (target != null) {
+                if (wasSelected) marker.animateTo(target, spring(0.78f, 1400f)) else marker.snapTo(target)
+            }
+            wasSelected = target != null
+        }
 
         val touch = if (onTap == null) Modifier else Modifier.pointerInput(geo) {
             val key = 58.dp.toPx()
@@ -189,10 +214,26 @@ fun BoardView(
 
         Canvas(Modifier.fillMaxSize().then(touch)) {
             for (b in 0..8) {
-                val c = b / 3 * 27 + b % 3 * 3
-                drawRect(palette.line, Offset(geo.left(c), geo.top(c)), Size(geo.block, geo.block))
+                val corner = geo.topLeft(b / 3 * 27 + b % 3 * 3)
+                drawRoundRect(
+                    palette.cell, corner, Size(geo.block, geo.block), CornerRadius(geo.cell * 0.3f), alpha = 0.86f,
+                )
+                // Four points hold the cells apart; no grid is needed.
+                for (k in 0..3) drawCircle(
+                    palette.line, geo.hair * 1.3f, corner + Offset(geo.cell * (1 + k % 2), geo.cell * (1 + k / 2)),
+                )
             }
-            for (c in 0..80) drawCell(c, look, accent, palette, geo, waves, black, medium, small, smallBold)
+            for (c in 0..80) drawFill(c, look, accent, palette, geo, waves)
+            if (look.selected != null && !look.hidden) drawRoundRect(
+                accent.fill, marker.value + Offset(geo.hair, geo.hair),
+                Size(geo.cell - geo.hair * 2, geo.cell - geo.hair * 2), CornerRadius(geo.cell * 0.26f),
+            )
+            if (!look.hidden) for (c in 0..80) {
+                val size = waves?.scaleOf(c) ?: 1f
+                scale(size, geo.topLeft(c) + Offset(geo.cell / 2, geo.cell / 2)) {
+                    drawContent(c, look, accent, palette, geo, black, medium, small, smallBold)
+                }
+            }
         }
         if (onTap != null) CellSemantics(look, geo, onTap)
         lens?.let { l -> Canvas(Modifier.fillMaxSize()) { drawLens(l, accent, palette, lensDigits) } }
@@ -200,12 +241,13 @@ fun BoardView(
 }
 
 private class Geometry(side: Float, val hair: Float) {
-    val gap = hair * 4
-    val cell = (side - gap * 2 - hair * 6) / 9
-    val block = cell * 3 + hair * 2
-    private fun at(i: Int) = i * cell + (i - i / 3) * hair + i / 3 * gap
+    val gap = hair * 5
+    val cell = (side - gap * 2) / 9
+    val block = cell * 3
+    private fun at(i: Int) = i * cell + i / 3 * gap
     fun left(c: Int) = at(c % 9)
     fun top(c: Int) = at(c / 9)
+    fun topLeft(c: Int) = Offset(left(c), top(c))
     fun cellAt(p: Offset): Int? {
         val n = (0..8).lastOrNull { at(it) <= p.x } ?: return null
         val r = (0..8).lastOrNull { at(it) <= p.y } ?: return null
@@ -223,48 +265,51 @@ private data class Lens(val cell: Int, val origin: Offset, val key: Float, val d
     }
 }
 
-private fun DrawScope.drawCell(
-    c: Int, look: BoardLook, accent: Accent, palette: Palette, geo: Geometry, waves: Waves?,
+private fun BoardLook.inkFor(c: Int, accent: Accent, palette: Palette): Color = when {
+    c == selected || c in pattern -> accent.ink
+    heat != null && heat[c] > 0.5f -> accent.ink
+    c in wrong -> palette.error
+    heat != null || givens[c] != 0 -> palette.ink
+    else -> palette.entry
+}
+
+private fun DrawScope.drawFill(c: Int, look: BoardLook, accent: Accent, palette: Palette, geo: Geometry, waves: Waves?) {
+    val selected = look.selected
+    val explaining = look.pattern.isNotEmpty()
+    var amount = when {
+        look.hidden -> 0f
+        c in look.pattern -> 1f
+        look.heat != null -> if (look.heat[c] >= 0f) 0.1f + look.heat[c] * 0.9f else 0f
+        c in look.secondPattern -> 0.42f
+        c in look.region -> 0.13f
+        !explaining && look.sameDigit != 0 && look.values[c] == look.sameDigit -> 0.32f
+        selected != null && Grid.sees(selected, c) -> 0.1f
+        else -> 0f
+    }
+    waves?.tint(c)?.let { amount += (0.8f - amount).coerceAtLeast(0f) * it }
+    // Faint tints use the ink, since a bright accent turns muddy on a dark board.
+    if (amount > 0f) drawRoundRect(
+        if (amount <= 0.13f && look.heat == null) palette.ink else accent.fill, geo.topLeft(c) + Offset(geo.hair, geo.hair),
+        Size(geo.cell - geo.hair * 2, geo.cell - geo.hair * 2), CornerRadius(geo.cell * 0.26f), alpha = amount,
+    )
+}
+
+private fun DrawScope.drawContent(
+    c: Int, look: BoardLook, accent: Accent, palette: Palette, geo: Geometry,
     black: List<TextLayoutResult>, medium: List<TextLayoutResult>,
     small: List<TextLayoutResult>, smallBold: List<TextLayoutResult>,
 ) {
-    val topLeft = Offset(geo.left(c), geo.top(c))
-    val size = Size(geo.cell, geo.cell)
+    val topLeft = geo.topLeft(c)
     val value = look.values[c]
-    val selected = look.selected
-    val explaining = look.pattern.isNotEmpty()
-    val strong = c == selected || c in look.pattern
-    var fill = palette.cell
-    var ink = if (look.givens[c] != 0) palette.ink else palette.entry
-    when {
-        look.hidden -> Unit
-        strong -> { fill = accent.fill; ink = accent.ink }
-        look.heat != null && look.heat[c] >= 0f -> {
-            fill = lerp(palette.cell, accent.fill, 0.08f + look.heat[c] * 0.92f)
-            ink = if (look.heat[c] > 0.55f) accent.ink else palette.ink
-        }
-        c in look.secondPattern -> fill = lerp(palette.cell, palette.ink, 0.28f)
-        c in look.region -> fill = lerp(palette.cell, accent.fill, 0.2f)
-        !explaining && look.sameDigit != 0 && value == look.sameDigit -> fill = lerp(palette.cell, accent.fill, 0.5f)
-        selected != null && Grid.sees(selected, c) -> fill = lerp(palette.cell, accent.fill, 0.16f)
-    }
-    if (fill != accent.fill && look.sameDigit != 0 && value == look.sameDigit && look.heat == null) ink = palette.ink
-    waves?.tint(c)?.let { (color, amount) -> fill = lerp(fill, color, amount * 0.85f) }
-    drawRect(fill, topLeft, size)
-    if (look.hidden) return
-
+    val strong = c == look.selected || c in look.pattern
+    val ink = look.inkFor(c, accent, palette)
     if (value != 0) {
-        val wrong = c in look.wrong
         val layout = (if (look.givens[c] != 0) black else medium)[value - 1]
-        val color = if (wrong && !strong) palette.error else ink
-        drawText(
-            layout, color,
-            topLeft + Offset((geo.cell - layout.size.width) / 2, (geo.cell - layout.size.height) / 2),
-        )
-        if (wrong) {
-            val m = geo.cell * 0.18f
+        drawText(layout, ink, topLeft + Offset((geo.cell - layout.size.width) / 2, (geo.cell - layout.size.height) / 2))
+        if (c in look.wrong) {
+            val m = geo.cell * 0.2f
             drawLine(
-                color, topLeft + Offset(m, geo.cell - m), topLeft + Offset(geo.cell - m, m), geo.hair * 2.5f,
+                ink, topLeft + Offset(m, geo.cell - m), topLeft + Offset(geo.cell - m, m), geo.hair * 2.2f, StrokeCap.Round,
             )
         }
     } else if (look.notes.isNotEmpty() && look.notes[c] != 0) {
@@ -273,7 +318,7 @@ private fun DrawScope.drawCell(
             val hot = struck || strong && d in look.patternDigits || look.sameDigit == d
             val layout = (if (hot) smallBold else small)[d - 1]
             val center = topLeft + Offset(
-                geo.cell * (0.2f + (d - 1) % 3 * 0.3f), geo.cell * (0.2f + (d - 1) / 3 * 0.3f),
+                geo.cell * (0.21f + (d - 1) % 3 * 0.29f), geo.cell * (0.21f + (d - 1) / 3 * 0.29f),
             )
             val color = when {
                 struck -> palette.error
@@ -283,28 +328,35 @@ private fun DrawScope.drawCell(
             }
             drawText(layout, color, center - Offset(layout.size.width / 2f, layout.size.height / 2f))
             if (struck) {
-                val r = geo.cell * 0.15f
-                drawLine(color, center + Offset(-r, r), center + Offset(r, -r), geo.hair * 1.8f)
+                val r = geo.cell * 0.14f
+                drawLine(color, center + Offset(-r, r), center + Offset(r, -r), geo.hair * 1.7f, StrokeCap.Round)
             }
         }
     }
     if (c in look.flagged) {
-        val w = geo.hair * 3
-        drawRect(palette.error, topLeft + Offset(w / 2, w / 2), Size(geo.cell - w, geo.cell - w), style = Stroke(w))
+        val w = geo.hair * 2.5f
+        drawRoundRect(
+            palette.ink, topLeft + Offset(w, w), Size(geo.cell - w * 2, geo.cell - w * 2),
+            CornerRadius(geo.cell * 0.24f), Stroke(w),
+        )
     }
 }
 
 private fun DrawScope.drawLens(l: Lens, accent: Accent, palette: Palette, digits: List<TextLayoutResult>) {
-    val edge = 3.dp.toPx()
-    drawRect(palette.ink, l.origin - Offset(edge, edge), Size(l.key * 3 + edge * 2, l.key * 3 + edge * 2))
+    val edge = 6.dp.toPx()
+    val round = CornerRadius(22.dp.toPx())
+    val at = l.origin - Offset(edge, edge)
+    val size = Size(l.key * 3 + edge * 2, l.key * 3 + edge * 2)
+    drawRoundRect(palette.ink, at, size, round)
     for (d in 1..9) {
-        val at = l.origin + Offset((d - 1) % 3 * l.key, (d - 1) / 3 * l.key)
+        val key = l.origin + Offset((d - 1) % 3 * l.key, (d - 1) / 3 * l.key)
         val on = d == l.digit
-        drawRect(if (on) accent.fill else palette.cell, at + Offset(1f, 1f), Size(l.key - 2f, l.key - 2f))
+        if (on) drawRoundRect(accent.fill, key, Size(l.key, l.key), CornerRadius(17.dp.toPx()))
+        if (on) drawRoundRect(accent.ink, key, Size(l.key, l.key), CornerRadius(17.dp.toPx()), Stroke(2.dp.toPx()))
         val t = digits[d - 1]
         drawText(
-            t, if (on) accent.ink else palette.ink,
-            at + Offset((l.key - t.size.width) / 2, (l.key - t.size.height) / 2),
+            t, if (on) accent.ink else palette.ground,
+            key + Offset((l.key - t.size.width) / 2, (l.key - t.size.height) / 2),
         )
     }
 }

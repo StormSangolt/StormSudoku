@@ -11,7 +11,6 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -89,7 +88,7 @@ class AppTest {
     @Test
     fun `a round from first tap to analysis`() {
         shot("home")
-        ui.onAllNodesWithText(text(R.string.level_easy), substring = true).onLast().performClick()
+        tap(R.string.play)
         val first = game().open()
         choose(first)
         digit(game().solution[first])
@@ -175,8 +174,8 @@ class AppTest {
         val bounds = node.fetchSemanticsNode().boundsInRoot
         val density = ui.activity.resources.displayMetrics.density
         val key = 58 * density
-        val side = 385 * density
-        val boardLeft = 4 * density
+        val side = 377 * density
+        val boardLeft = 8 * density
         val left = (bounds.center.x - boardLeft - key * 1.5f).coerceIn(0f, side - key * 3) + boardLeft
         val target = Offset(left + ((d - 1) % 3 + 0.5f) * key, bounds.top - key * 3.3f + ((d - 1) / 3 + 0.5f) * key)
         ui.onRoot().performTouchInput {
@@ -193,6 +192,16 @@ class AppTest {
     }
 
     @Test
+    fun `every level has its own weather`() {
+        for (level in Level.entries) {
+            ui.onNode(hasContentDescription(text(level.title))).performClick()
+            ui.waitForIdle()
+            assertEquals(level, model.homeLevel)
+            shot("home_${level.name.lowercase()}")
+        }
+    }
+
+    @Test
     fun `notes, erase, undo and pause`() {
         ui.runOnIdle { model.play(Level.MEDIUM.name) }
         val slot = Level.MEDIUM.name
@@ -202,7 +211,7 @@ class AppTest {
         digit(1)
         digit(2)
         assertEquals(3, game(slot).notes[c])
-        tap(R.string.erase)
+        ui.onNode(hasContentDescription(text(R.string.erase))).performClick()
         assertEquals(0, game(slot).notes[c])
         tap(R.string.undo)
         assertEquals(3, game(slot).notes[c])
