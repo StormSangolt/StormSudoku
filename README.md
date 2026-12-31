@@ -20,7 +20,13 @@ Alt ligger på telefonen. Appen har ingen reklame, konto eller nettilgang.
 ./gradlew :app:assembleRelease
 ```
 
-APK-en havner i `app/build/outputs/apk/release`. Den signeres med debug-nøkkelen på maskinen den bygges på. Bytt til egen nøkkel i `app/build.gradle.kts` før publisering på Google Play.
+APK-en havner i `app/build/outputs/apk/release`.
+
+### Signering
+
+Legg `keystore.properties` og `stormsudoku.jks` i prosjektmappen før du bygger. Git ignorerer begge. Uten dem blir APK-en usignert og kan ikke installeres.
+
+Android godtar bare oppdateringer som er signert med samme nøkkel, så ta godt vare på filene. Øk `versionCode` i `app/build.gradle.kts` for hver nye versjon.
 
 ## Kode
 

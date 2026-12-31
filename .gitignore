@@ -5,3 +5,7 @@ local.properties
 .idea/
 *.iml
 captures/
+# Signing key: never commit
+keystore.properties
+*.jks
+*.keystore
