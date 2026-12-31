@@ -92,6 +92,11 @@ fun PlayScreen(model: AppModel, slot: String) {
     var selected by remember { mutableStateOf<Int?>(null) }
     var noting by remember { mutableStateOf(false) }
     var held by remember { mutableIntStateOf(0) }
+    var blockers by remember { mutableStateOf(emptySet<Int>()) }
+    LaunchedEffect(blockers) {
+        delay(900)
+        blockers = emptySet()
+    }
     var closing by remember { mutableStateOf(false) }
     val settings = model.settings
     val panel = model.panel
@@ -146,6 +151,15 @@ fun PlayScreen(model: AppModel, slot: String) {
     fun enter(cell: Int, digit: Int) {
         if (closing || model.panel == Panel.Limit || model.panel == Panel.Paused) return
         val before = model.boards.getValue(slot)
+        if (noting && before.values[cell] == 0 && before.notes[cell] and Grid.bit(digit) == 0) {
+            val inTheWay = before.noteBlockers(cell, digit)
+            if (inTheWay.isNotEmpty()) {
+                // Not a mistake, just not possible: point at the digit that rules it out.
+                model.feedback.play(Cue.WRONG, view, settings)
+                blockers = inTheWay.toSet()
+                return
+            }
+        }
         val after = model.change(slot) {
             if (noting) it.toggleNote(cell, digit) else it.enter(cell, digit, settings.tidyNotes)
         }
@@ -161,6 +175,7 @@ fun PlayScreen(model: AppModel, slot: String) {
             notes = game.notes,
             selected = selected,
             sameDigit = if (!settings.highlightSame) 0 else if (held != 0) held else value,
+            flagged = blockers,
             hidden = panel == Panel.Paused,
         )
         when (panel) {
@@ -199,6 +214,9 @@ fun PlayScreen(model: AppModel, slot: String) {
             when (p) {
                 Panel.Pad -> Pad(
                     game, accent, noting, held,
+                    impossible = selected?.takeIf { noting && game.values[it] == 0 }?.let { c ->
+                        (1..9).filter { game.noteBlockers(c, it).isNotEmpty() }.toSet()
+                    }.orEmpty(),
                     showHelp = !settings.seenSlideHelp,
                     onDigit = { d ->
                         if (held != 0) held = if (held == d) 0 else d
@@ -206,6 +224,17 @@ fun PlayScreen(model: AppModel, slot: String) {
                     },
                     onHold = { d -> held = if (held == d) 0 else d },
                     onNoting = { noting = !noting },
+                    onAuto = {
+                        if (!closing) {
+                            val before = game
+                            val after = model.change(slot) { it.fillNotes() }
+                            if (after.notes != before.notes) {
+                                model.feedback.play(Cue.PLACE, view, settings)
+                                val open = (0..80).filter { after.values[it] == 0 }.toSet()
+                                scope.launch { waves.run(selected ?: 40, open, 600) }
+                            }
+                        }
+                    },
                     onErase = {
                         selected?.let { c ->
                             val before = game
@@ -352,8 +381,8 @@ private fun Header(model: AppModel, game: Game, slot: String, onPause: () -> Uni
 
 @Composable
 private fun Pad(
-    game: Game, accent: Accent, noting: Boolean, held: Int, showHelp: Boolean,
-    onDigit: (Int) -> Unit, onHold: (Int) -> Unit, onNoting: () -> Unit,
+    game: Game, accent: Accent, noting: Boolean, held: Int, impossible: Set<Int>, showHelp: Boolean,
+    onDigit: (Int) -> Unit, onHold: (Int) -> Unit, onNoting: () -> Unit, onAuto: () -> Unit,
     onErase: () -> Unit, onUndo: () -> Unit, onTips: () -> Unit, onHelpSeen: () -> Unit,
 ) {
     val palette = LocalPalette.current
@@ -370,6 +399,7 @@ private fun Pad(
                 Sign.NOTE, R.string.notes, key.semantics { stateDescription = if (noting) "on" else "off" },
                 if (noting) accent.fill else palette.cell, if (noting) accent.ink else palette.ink, onNoting,
             )
+            Tool(Sign.AUTO, R.string.auto_notes, key, palette.cell, palette.ink, onAuto)
             Tool(Sign.TIP, R.string.tips, key, palette.ink, palette.ground, onTips)
         }
         Column(
@@ -377,7 +407,7 @@ private fun Pad(
         ) {
             for (row in 0..1) Row(Modifier.fillMaxWidth().weight(1f)) {
                 for (d in if (row == 0) 1..5 else 6..9) DigitKey(
-                    d, game.remaining(d), d == held, noting, accent, Modifier.weight(1f), { onDigit(d) }, { onHold(d) },
+                    d, game.remaining(d), d == held, noting, d in impossible, accent, Modifier.weight(1f), { onDigit(d) }, { onHold(d) },
                 )
                 if (row == 1) {
                     val erase = stringResource(R.string.erase)
@@ -393,19 +423,19 @@ private fun Pad(
 
 @Composable
 private fun Tool(sign: Sign, text: Int, modifier: Modifier, fill: Color, ink: Color, onClick: () -> Unit) {
-    Row(
-        modifier.press(onClick = onClick).background(fill, Soft).heightIn(min = 54.dp),
-        Arrangement.Center, Alignment.CenterVertically,
+    Column(
+        modifier.press(onClick = onClick).background(fill, Soft).heightIn(min = 56.dp).padding(vertical = 7.dp),
+        Arrangement.Center, Alignment.CenterHorizontally,
     ) {
-        SignIcon(sign, ink, Modifier.size(20.dp))
-        Label(stringResource(text), Type.strong, Modifier.padding(start = 8.dp), ink, maxLines = 1)
+        SignIcon(sign, ink, Modifier.size(21.dp))
+        Label(stringResource(text), Type.tiny, Modifier.padding(top = 4.dp), ink, maxLines = 1)
     }
 }
 
 /** The ring around a digit shrinks as it is placed, and is gone when all nine are down. */
 @Composable
 private fun DigitKey(
-    digit: Int, left: Int, held: Boolean, noting: Boolean, accent: Accent,
+    digit: Int, left: Int, held: Boolean, noting: Boolean, faint: Boolean, accent: Accent,
     modifier: Modifier, onClick: () -> Unit, onHold: () -> Unit,
 ) {
     val palette = LocalPalette.current
@@ -440,7 +470,7 @@ private fun DigitKey(
             digit.toString(),
             if (noting) Type.digit.copy(fontSize = 19.sp) else Type.digit.copy(fontWeight = FontWeight.Bold),
             Modifier.clearAndSetSemantics { },
-            if (held || down) accent.ink else if (used) palette.line else palette.ink,
+            if (held || down) accent.ink else if (used || faint) palette.line else palette.ink,
         )
     }
 }

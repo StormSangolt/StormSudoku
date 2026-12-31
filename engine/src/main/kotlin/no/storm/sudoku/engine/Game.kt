@@ -68,9 +68,21 @@ data class Game(
         )
     }
 
+    /** Solved cells in the same row, column or box that already hold [digit]. */
+    fun noteBlockers(cell: Int, digit: Int): List<Int> =
+        Grid.peers[cell].filter { values[it] == digit && isLocked(it) }
+
+    /** A note can always be taken away, but only added where the digit is still possible. */
     fun toggleNote(cell: Int, digit: Int): Game =
         if (values[cell] != 0 || limitReached) this
+        else if (notes[cell] and Grid.bit(digit) == 0 && noteBlockers(cell, digit).isNotEmpty()) this
         else remember().copy(notes = notes.with(cell, notes[cell] xor Grid.bit(digit)))
+
+    /** Writes every possible digit in every open cell, minus what explained steps have ruled out. */
+    fun fillNotes(): Game {
+        val all = liveCandidates()
+        return if (limitReached || all == notes) this else remember().copy(notes = all)
+    }
 
     fun erase(cell: Int): Game = when {
         isLocked(cell) -> this

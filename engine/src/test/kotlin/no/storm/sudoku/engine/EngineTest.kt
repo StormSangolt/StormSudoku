@@ -101,7 +101,7 @@ class EngineTest {
     fun `undo restores digits and notes but not mistakes`() {
         val g = game()
         val c = g.open()
-        val noted = g.toggleNote(c, 5)
+        val noted = g.toggleNote(c, g.solution[c])
         val wrong = noted.enter(c, g.wrongDigit(c))
         assertEquals(noted.values, wrong.undo().values)
         assertEquals(noted.notes, wrong.undo().notes)
@@ -113,9 +113,8 @@ class EngineTest {
     @Test
     fun `correct digits are locked and tidy the notes around them`() {
         val g = game()
-        val c = g.open()
+        val (c, peer) = g.sharedNote()
         val d = g.solution[c]
-        val peer = Grid.peers[c].first { g.values[it] == 0 }
         val placed = g.toggleNote(peer, d).enter(c, d)
         assertEquals(0, placed.notes[peer])
         assertEquals(placed, placed.erase(c))
@@ -144,8 +143,52 @@ class EngineTest {
         assertEquals(g.solution[step.placeCell], step.placeDigit)
         assertEquals(listOf(c), bad.problems())
         assertEquals(c, bad.revealTarget(c))
-        val note = g.toggleNote(c, g.wrongDigit(c))
-        assertEquals(listOf(c), note.problems())
+        val full = g.fillNotes()
+        val roomy = (0..80).first { Integer.bitCount(full.notes[it]) > 1 }
+        assertEquals(listOf(roomy), full.toggleNote(roomy, g.solution[roomy]).problems())
+    }
+
+    /** An open cell, and an open neighbour where the cell's digit is still possible as a note. */
+    private fun Game.sharedNote(): Pair<Int, Int> = (0..80).filter { values[it] == 0 }.firstNotNullOf { c ->
+        Grid.peers[c].firstOrNull { values[it] == 0 && noteBlockers(it, solution[c]).isEmpty() }?.let { c to it }
+    }
+
+    @Test
+    fun `notes that clash with a solved digit are refused`() {
+        val g = game()
+        val c = g.open()
+        for (d in 1..9) {
+            val clash = Grid.peers[c].any { g.values[it] == d }
+            assertEquals(clash, g.noteBlockers(c, d).isNotEmpty())
+            assertEquals(if (clash) 0 else Grid.bit(d), g.toggleNote(c, d).notes[c])
+        }
+        // An outdated note can still be removed.
+        val (solved, peer) = g.sharedNote()
+        val d = g.solution[solved]
+        val stale = g.toggleNote(peer, d).enter(solved, d, tidyNotes = false)
+        assertTrue(stale.notes[peer] != 0)
+        assertEquals(0, stale.toggleNote(peer, d).notes[peer])
+        // A wrong digit has solved nothing, so it blocks nothing.
+        val wrong = g.enter(c, g.wrongDigit(c))
+        assertTrue(Grid.peers[c].none { c in wrong.noteBlockers(it, wrong.values[c]) })
+    }
+
+    @Test
+    fun `automatic notes are complete and can be undone`() {
+        for (level in Level.entries) {
+            val g = game(level)
+            val full = g.fillNotes()
+            assertEquals(Grid.candidates(g.values.toIntArray()).toList(), full.notes)
+            assertTrue(full.problems().isEmpty())
+            assertEquals(full, full.fillNotes())
+            assertEquals(g.notes, full.undo().notes)
+            assertEquals(0, full.events.size)
+        }
+        var g = game(Level.EXPERT)
+        while (g.nextStep()!!.isPlacement) g = g.carryOut(g.nextStep()!!)
+        val out = g.nextStep()!!
+        val e = out.eliminations.first()
+        assertEquals(0, g.carryOut(out).fillNotes().notes[e.cell] and Grid.bit(e.digit))
     }
 
     private fun play(level: Level, millis: (Step) -> Long): Game {

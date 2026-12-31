@@ -98,10 +98,11 @@ fun Block(
 }
 
 /** Line drawings on a 24 unit grid. */
-enum class Sign(val path: String) {
+enum class Sign(val path: String, val pen: Float = 2f) {
     UNDO("M9 14L4 9L9 4M4 9H14.5A5.5 5.5 0 0 1 14.5 20H11"),
     ERASE("M9 6H21V18H9L3 12ZM12.5 9.5L17 14.5M17 9.5L12.5 14.5"),
     NOTE("M4 20L5 15.5L16 4.5L19.5 8L8.5 19ZM13.5 7L17 10.5"),
+    AUTO("M5.5 5.5h.01M12 5.5h.01M18.5 5.5h.01M5.5 12h.01M12 12h.01M18.5 12h.01M5.5 18.5h.01M12 18.5h.01M18.5 18.5h.01", 3.4f),
     BOARD("M4 4H20V20H4ZM9.4 4V20M14.6 4V20M4 9.4H20M4 14.6H20"),
     SHAPES("M7 17L12 7L17.5 14.5M4.6 17a2.4 2.4 0 1 0 4.8 0a2.4 2.4 0 1 0 -4.8 0M9.6 6a2.4 2.4 0 1 0 4.8 0a2.4 2.4 0 1 0 -4.8 0M15.6 16a2.4 2.4 0 1 0 4.8 0a2.4 2.4 0 1 0 -4.8 0"),
     CURVE("M4 19L9 11.5L13 15L20 5M4 21.5H20"),
@@ -114,7 +115,7 @@ fun SignIcon(sign: Sign, color: Color, modifier: Modifier = Modifier) {
     val path = remember(sign) { PathParser().parsePathString(sign.path).toPath() }
     Canvas(modifier.size(24.dp)) {
         scale(size.width / 24f, Offset.Zero) {
-            drawPath(path, color, style = Stroke(2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawPath(path, color, style = Stroke(sign.pen, cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
     }
 }

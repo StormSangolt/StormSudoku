@@ -26,6 +26,7 @@ import androidx.test.core.app.ApplicationProvider
 import no.storm.sudoku.engine.Analyst
 import no.storm.sudoku.engine.EventKind
 import no.storm.sudoku.engine.Game
+import no.storm.sudoku.engine.Grid
 import no.storm.sudoku.engine.Level
 import no.storm.sudoku.engine.PuzzleBank
 import no.storm.sudoku.engine.Summary
@@ -280,25 +281,38 @@ class AppTest {
     fun `notes, erase, undo and pause`() {
         ui.runOnIdle { model.play(Level.MEDIUM.name) }
         val slot = Level.MEDIUM.name
-        val c = game(slot).open()
+        val full = game(slot).fillNotes().notes
+        val c = (0..80).first { Integer.bitCount(full[it]) in 2..8 }
+        val (one, two) = Grid.digits(full[c])
+        val both = Grid.bit(one) or Grid.bit(two)
+        val blocked = (1..9).first { game(slot).noteBlockers(c, it).isNotEmpty() && game(slot).remaining(it) > 0 }
         choose(c)
         tap(R.string.notes)
-        digit(1)
-        digit(2)
-        assertEquals(3, game(slot).notes[c])
+        digit(one)
+        digit(two)
+        digit(blocked)
+        shot("note_blocked")
+        assertEquals(both, game(slot).notes[c])
+        assertEquals(0, game(slot).mistakes)
         ui.onNode(hasContentDescription(text(R.string.erase))).performClick()
         assertEquals(0, game(slot).notes[c])
         tap(R.string.undo)
-        assertEquals(3, game(slot).notes[c])
+        assertEquals(both, game(slot).notes[c])
         ui.onNodeWithText(time(model.clock)).performClick()
         ui.onNodeWithText(text(R.string.resume)).assertExists()
         shot("paused")
         tap(R.string.resume)
         ui.runOnIdle { model.back() }
         ui.waitForIdle()
-        assertEquals(3, game(slot).notes[c])
+        assertEquals(both, game(slot).notes[c])
         ui.runOnIdle { model.play(slot) }
-        assertEquals(3, game(slot).notes[c])
+        assertEquals(both, game(slot).notes[c])
+        tap(R.string.auto_notes)
+        assertEquals(full, game(slot).notes)
+        ui.mainClock.advanceTimeBy(1500)
+        shot("auto_notes")
+        tap(R.string.undo)
+        assertEquals(both, game(slot).notes[c])
     }
 
     @Test

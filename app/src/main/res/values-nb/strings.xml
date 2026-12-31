@@ -18,6 +18,7 @@
     <string name="best">Beste tid %1$s</string>
     <string name="suits_you">Passer deg nå</string>
     <string name="no_rounds">Ingen runder ennå</string>
+    <string name="auto_notes">Autonotat</string>
     <string name="new_board">Nytt brett</string>
     <string name="bring_back">Hent tilbake</string>
     <string name="undo">Angre</string>
@@ -162,7 +163,7 @@
     <string name="o_same">Marker like tall</string>
     <string name="o_same_text">Viser alle ruter med samme tall som den du har valgt</string>
     <string name="o_controls">Slik spiller du raskere</string>
-    <string name="o_controls_text">Hold på en rute, skyv fingeren til tallet og slipp. Hold på et tall under brettet for å låse det, og trykk så på rutene som skal ha det. Trykk på klokka for pause.</string>
+    <string name="o_controls_text">Hold på en rute, skyv fingeren til tallet og slipp. Hold på et tall under brettet for å låse det, og trykk så på rutene som skal ha det. Autonotat skriver alle mulige tall i hver tomme rute. Trykk på klokka for pause.</string>
     <string name="o_font">Skrift: Archivo, SIL Open Font License 1.1</string>
     <plurals name="streak">
         <item quantity="one">%1$d dag på rad</item>
