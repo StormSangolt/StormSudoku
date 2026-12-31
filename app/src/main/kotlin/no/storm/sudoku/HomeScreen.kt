@@ -34,6 +34,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -61,7 +62,9 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import no.storm.sudoku.engine.Level
+import kotlin.math.PI
 import kotlin.math.absoluteValue
+import kotlin.math.cos
 import kotlin.math.roundToInt
 
 /**
@@ -219,28 +222,33 @@ fun LevelScale(
     val palette = LocalPalette.current
     val slide by rememberUpdatedState(onSlide)
     var touched by remember { mutableStateOf(false) }
+    var under by remember { mutableFloatStateOf(0f) }
     val lift by animateFloatAsState(if (touched) 1f else 0f, spring(0.5f, 700f), label = "lift")
     Row(
         modifier.fillMaxWidth().background(palette.cell, Soft).drawBehind {
             val w = size.width / Level.entries.size
-            // The marker swells a little under the finger, to show that it can be moved.
-            val m = (4 - 7 * lift).dp.toPx()
+            // Held, the marker swells and rises with the barb inside it.
+            val m = (4 - 4 * lift).dp.toPx()
+            val rise = (16 * lift).dp.toPx()
             drawRoundRect(
-                palette.accent.fill, Offset(position * w + m, m), Size(w - 2 * m, size.height - 2 * m), CornerRadius((14 + 4 * lift).dp.toPx()),
+                palette.accent.fill, Offset(position * w + m, m - rise), Size(w - 2 * m, size.height - 2 * m + rise), CornerRadius((14 + 4 * lift).dp.toPx()),
             )
         }.pointerInput(Unit) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
                 val last = Level.entries.lastIndex.toFloat()
                 fun at(x: Float) = (x / size.width * Level.entries.size - 0.5f).coerceIn(0f, last)
+                under = at(down.position.x)
                 touched = true
                 try {
                     val start = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
                     if (start != null) {
-                        slide(at(start.position.x))
+                        under = at(start.position.x)
+                        slide(under)
                         horizontalDrag(start.id) {
                             it.consume()
-                            slide(at(it.position.x))
+                            under = at(it.position.x)
+                            slide(under)
                         }
                     }
                 } finally {
@@ -259,9 +267,25 @@ fun LevelScale(
                     selected = on
                 },
                 Alignment.Center,
-            ) { WindBarb(level, if (on) palette.accent.ink else palette.ink) }
+            ) {
+                WindBarb(
+                    level, if (on) palette.accent.ink else palette.ink,
+                    Modifier.graphicsLayer {
+                        val near = lift * swell(under - level.ordinal)
+                        scaleX = 1f + 0.5f * near
+                        scaleY = scaleX
+                        translationY = -9.dp.toPx() * near
+                    },
+                )
+            }
         }
     }
+}
+
+/** How much a barb grows, [away] steps from the finger: fully under it, and fading out past its neighbours. */
+internal fun swell(away: Float): Float {
+    val x = away.absoluteValue / 1.8f
+    return if (x >= 1f) 0f else (1f + cos(x * PI.toFloat())) / 2f
 }
 
 @Composable

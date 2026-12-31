@@ -235,6 +235,14 @@ class AppTest {
         assertEquals(size.width.toFloat(), size.height.toFloat(), 2f)
     }
 
+    @Test
+    fun `barbs grow under the finger and less for each neighbour`() {
+        assertEquals(1f, swell(0f), 0.001f)
+        assertTrue(swell(1f) in 0.1f..0.6f)
+        assertEquals(swell(1f), swell(-1f), 0.001f)
+        assertEquals(0f, swell(2f), 0.001f)
+    }
+
     private fun slideScale(from: Level, to: Level, check: () -> Unit) {
         fun at(l: Level) = ui.onNode(hasContentDescription(text(l.title))).fetchSemanticsNode().boundsInRoot.center
         val start = at(from)
@@ -246,6 +254,7 @@ class AppTest {
         }
         ui.mainClock.advanceTimeBy(600)
         check()
+        shot("slide_${from.name.lowercase()}_${to.name.lowercase()}")
         ui.onRoot().performTouchInput { up() }
         ui.waitForIdle()
         check()
