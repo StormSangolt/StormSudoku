@@ -53,7 +53,15 @@ class EngineTest {
         for (t in Technique.entries) {
             val lessons = assertNotNull(PuzzleBank.lessons[t], "$t")
             assertTrue(lessons.size >= 2, "$t")
-            lessons.forEach { assertEquals(t, it.step.technique) }
+            lessons.forEach { l ->
+                assertEquals(t, l.step.technique)
+                val solution = BruteForce.solve(l.values)!!
+                assertTrue(l.steps.isNotEmpty())
+                for (s in l.steps) {
+                    if (s.isPlacement) assertEquals(solution[s.placeCell], s.placeDigit)
+                    s.eliminations.forEach { assertTrue(solution[it.cell] != it.digit) }
+                }
+            }
         }
     }
 

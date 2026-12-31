@@ -1,0 +1,206 @@
+package no.storm.sudoku
+
+import android.app.Application
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import no.storm.sudoku.engine.Analyst
+import no.storm.sudoku.engine.Coach
+import no.storm.sudoku.engine.EventKind
+import no.storm.sudoku.engine.Game
+import no.storm.sudoku.engine.Level
+import no.storm.sudoku.engine.PuzzleBank
+import no.storm.sudoku.engine.Step
+import no.storm.sudoku.engine.Technique
+import java.time.LocalDate
+import java.util.UUID
+
+sealed interface Screen {
+    data object Home : Screen
+    data class Play(val slot: String) : Screen
+    data class Result(val id: String, val fresh: Boolean) : Screen
+    data object School : Screen
+    data class Learn(val technique: Technique) : Screen
+    data object Stats : Screen
+    data object Options : Screen
+}
+
+/** What the area below the board shows. */
+sealed interface Panel {
+    data object Pad : Panel
+    data object Tips : Panel
+    data class Nudge(val step: Step) : Panel
+    data class Explain(val step: Step, val candidates: List<Int>) : Panel
+    data class Check(val cells: List<Int>) : Panel
+    data object Limit : Panel
+    data object Paused : Panel
+}
+
+class AppModel(app: Application) : AndroidViewModel(app) {
+    private val store = Store(app)
+    val feedback = Feedback(app)
+
+    val stack = mutableStateListOf<Screen>(Screen.Home)
+    val screen get() = stack.last()
+
+    var settings by mutableStateOf(store.settings())
+        private set
+    var history by mutableStateOf(store.history())
+        private set
+
+    /** The board waiting behind each level, started or not. Keys are level names. */
+    val boards = mutableStateMapOf<String, Game>()
+    var today by mutableLongStateOf(LocalDate.now().toEpochDay())
+        private set
+
+    var panel by mutableStateOf<Panel>(Panel.Pad)
+    var clock by mutableLongStateOf(0L)
+        private set
+
+    init {
+        for (level in Level.entries) boards[level.name] = store.active(level.name) ?: fresh(level)
+        refreshDaily()
+    }
+
+    val suggested get() = Coach.suggest(history)
+    val streak get() = Coach.streak(history, today)
+    val dailyResult get() = history.firstOrNull { it.dailyDay == today }
+
+    private fun fresh(level: Level) = Game.new(UUID.randomUUID().toString(), level, PuzzleBank.pick(level))
+
+    fun refreshDaily() {
+        today = LocalDate.now().toEpochDay()
+        // A daily board that is open keeps going past midnight.
+        if ((screen as? Screen.Play)?.slot == DAILY) return
+        if (boards[DAILY]?.dailyDay == today) return
+        val saved = store.active(DAILY)?.takeIf { it.dailyDay == today }
+        boards[DAILY] = saved ?: PuzzleBank.daily(today).let { (level, puzzle) ->
+            Game.new("daily-$today", level, puzzle, today)
+        }
+    }
+
+    // Navigation
+
+    fun open(screen: Screen) {
+        stack += screen
+    }
+
+    fun back() {
+        (screen as? Screen.Play)?.let {
+            persist(it.slot)
+            retire(it.slot)
+        }
+        if (stack.size > 1) stack.removeAt(stack.lastIndex)
+        refreshDaily()
+    }
+
+    fun home() {
+        while (stack.size > 1) stack.removeAt(stack.lastIndex)
+        refreshDaily()
+    }
+
+    fun play(slot: String) {
+        val game = boards.getValue(slot)
+        clock = game.elapsed
+        panel = if (game.limitReached) Panel.Limit else Panel.Pad
+        open(Screen.Play(slot))
+    }
+
+    fun playAgain(level: Level) {
+        home()
+        play(level.name)
+    }
+
+    fun update(settings: Settings) {
+        this.settings = settings
+        store.save(settings)
+    }
+
+    // Playing
+
+    val running get() = panel != Panel.Paused && panel != Panel.Limit
+
+    fun tick(millis: Long) {
+        clock += millis
+    }
+
+    /** Applies a change to the board, stamping it with the clock. Returns the new state. */
+    fun change(slot: String, edit: (Game) -> Game): Game {
+        val before = boards.getValue(slot)
+        if (before.isSolved) return before
+        val after = edit(before.copy(elapsed = clock))
+        boards[slot] = after
+        if (after.limitReached) panel = Panel.Limit
+        if (after.isSolved) finish(slot, after) else store.save(slot, after)
+        return after
+    }
+
+    fun persist(slot: String) {
+        val game = boards[slot] ?: return
+        if (game.isSolved || clock == 0L) return
+        val stamped = game.copy(elapsed = clock)
+        boards[slot] = stamped
+        store.save(slot, stamped)
+    }
+
+    fun tip(slot: String, kind: EventKind, selected: Int?) {
+        val game = boards.getValue(slot)
+        val step = game.nextStep()
+        when (kind) {
+            EventKind.NUDGE -> step?.let { panel = Panel.Nudge(it) }
+            EventKind.EXPLAIN -> step?.let { panel = Panel.Explain(it, game.liveCandidates()) }
+            EventKind.CHECK -> panel = Panel.Check(game.problems())
+            else -> {
+                panel = Panel.Pad
+                game.revealTarget(selected)?.let { c -> change(slot) { it.reveal(c, settings.tidyNotes) } }
+                return
+            }
+        }
+        change(slot) { it.logTip(kind) }
+    }
+
+    fun restart(slot: String) {
+        val game = boards.getValue(slot).restart()
+        boards[slot] = game
+        clock = 0
+        panel = Panel.Pad
+        store.save(slot, game)
+    }
+
+    private fun finish(slot: String, game: Game) {
+        store.clear(slot)
+        store.saveFinished(game)
+        finishedCache[game.id] = game
+        history = history.filter { it.id != game.id } + Analyst.summary(game, System.currentTimeMillis())
+        store.save(history)
+    }
+
+    /** Called when the closing animation is over. */
+    fun showResult(slot: String) {
+        val game = boards.getValue(slot)
+        if (!game.isSolved || (screen as? Screen.Play)?.slot != slot) return
+        stack[stack.lastIndex] = Screen.Result(game.id, fresh = true)
+        retire(slot)
+    }
+
+    /** Swaps a finished board for a new one, also when the player left before the animation ended. */
+    fun retire(slot: String) {
+        val game = boards[slot] ?: return
+        if (!game.isSolved) return
+        if (slot != DAILY) boards[slot] = fresh(game.level)
+    }
+
+    private val finishedCache = mutableMapOf<String, Game>()
+
+    fun finished(id: String): Game? = finishedCache[id] ?: store.finished(id)?.also { finishedCache[id] = it }
+
+    override fun onCleared() = feedback.release()
+
+    companion object {
+        const val DAILY = "DAILY"
+    }
+}

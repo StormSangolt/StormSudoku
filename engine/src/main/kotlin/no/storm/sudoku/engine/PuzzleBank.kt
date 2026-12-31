@@ -46,4 +46,36 @@ object PuzzleBank {
 
 class Lesson(val technique: Technique, val values: IntArray, val cand: IntArray) {
     val step: Step by lazy { Solver(values, cand).find(technique)!! }
+
+    /** Every deduction of this kind on the board, so that any right answer is accepted. */
+    val steps: List<Step> by lazy {
+        if (step.isPlacement) singles()
+        else buildList {
+            val solver = Solver(values, cand)
+            while (size < 20) {
+                val s = solver.find(technique) ?: break
+                add(s)
+                solver.apply(s)
+            }
+        }
+    }
+
+    fun answer(cell: Int): Step? = steps.firstOrNull { s ->
+        if (s.isPlacement) s.placeCell == cell else s.eliminations.any { it.cell == cell }
+    }
+
+    private fun singles(): List<Step> = buildList {
+        for (c in 0..80) if (values[c] == 0) when (technique) {
+            Technique.NAKED_SINGLE -> if (Integer.bitCount(cand[c]) == 1) {
+                val d = Grid.lowestDigit(cand[c])
+                add(Step(technique, listOf(c), listOf(d), placeCell = c, placeDigit = d))
+            }
+            else -> for (u in Grid.unitsOf[c]) {
+                val others = Grid.units[u].filter { it != c && values[it] == 0 }
+                if (technique == Technique.FULL_HOUSE && others.isNotEmpty()) continue
+                val d = Grid.digits(cand[c]).firstOrNull { d -> others.none { cand[it] and Grid.bit(d) != 0 } } ?: continue
+                add(Step(technique, listOf(c), listOf(d), listOf(u), placeCell = c, placeDigit = d))
+            }
+        }
+    }
 }
