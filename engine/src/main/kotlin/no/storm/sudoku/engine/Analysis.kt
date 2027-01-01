@@ -15,13 +15,16 @@ data class Placement(
     val technique: Technique?,
     val mistakes: Int,
     val tips: List<EventKind>,
-    val revealed: Boolean,
-)
+) {
+    val revealed get() = EventKind.REVEAL in tips
+
+    /** The player was told how or what, not only where. */
+    val helped get() = revealed || EventKind.EXPLAIN in tips
+}
 
 data class TechniqueResult(val technique: Technique, val times: Int, val fluency: Fluency)
 
 data class Report(
-    val score: Int,
     val timePoints: Int,
     val accuracyPoints: Int,
     val soloPoints: Int,
@@ -30,6 +33,7 @@ data class Report(
     val techniques: List<TechniqueResult>,
     val practice: Technique?,
 ) {
+    val score get() = timePoints + accuracyPoints + soloPoints
     val grade get() = Scoring.grade(score)
 }
 
@@ -77,6 +81,9 @@ object Scoring {
 
     fun soloPoints(events: List<Event>) = (MAX_SOLO - events.sumOf { tipCost(it.kind) }).coerceAtLeast(0)
 
+    fun total(game: Game) =
+        timePoints(game.level, game.elapsed) + accuracyPoints(game.mistakes) + soloPoints(game.events)
+
     fun grade(score: Int) = when {
         score >= 90 -> Grade.A
         score >= 77 -> Grade.B
@@ -91,11 +98,7 @@ object Analyst {
     private const val STUCK_FLOOR = 20_000L
 
     fun summary(game: Game, finishedAt: Long) = Summary(
-        game.id, game.level, finishedAt, game.elapsed, game.mistakes,
-        game.events.count { it.kind.isTip },
-        Scoring.timePoints(game.level, game.elapsed) + Scoring.accuracyPoints(game.mistakes) +
-            Scoring.soloPoints(game.events),
-        game.dailyDay,
+        game.id, game.level, finishedAt, game.elapsed, game.mistakes, game.tipCount, Scoring.total(game), game.dailyDay,
     )
 
     fun report(game: Game): Report {
@@ -103,24 +106,25 @@ object Analyst {
         val median = placements.map { it.think }.sorted().let { if (it.isEmpty()) 0 else it[it.size / 2] }
         val slow = maxOf(STUCK_FLOOR, median * 5 / 2)
         val stuck = placements.filter { it.think >= slow }.sortedByDescending { it.think }.take(3)
-        val techniques = placements.filter { it.technique != null }.groupBy { it.technique!! }.map { (t, list) ->
-            val helped = list.count { p -> p.tips.any { it == EventKind.EXPLAIN || it == EventKind.REVEAL } }
-            val slowCount = list.count { it.think >= slow || it.mistakes > 0 }
-            val fluency = when {
-                helped * 3 >= list.size -> Fluency.HELPED
-                slowCount * 3 >= list.size -> Fluency.SLOW
-                else -> Fluency.FLUENT
-            }
-            TechniqueResult(t, list.size, fluency)
-        }.sortedBy { it.technique }
-        val time = Scoring.timePoints(game.level, game.elapsed)
-        val accuracy = Scoring.accuracyPoints(game.mistakes)
-        val solo = Scoring.soloPoints(game.events)
+        val techniques = Technique.entries.mapNotNull { t ->
+            val list = placements.filter { it.technique == t }
+            if (list.isEmpty()) null else TechniqueResult(t, list.size, fluency(list, slow))
+        }
         return Report(
-            time + accuracy + solo, time, accuracy, solo, placements, stuck, techniques,
+            Scoring.timePoints(game.level, game.elapsed),
+            Scoring.accuracyPoints(game.mistakes),
+            Scoring.soloPoints(game.events),
+            placements, stuck, techniques,
             practice = techniques.filter { it.fluency != Fluency.FLUENT }
                 .maxWithOrNull(compareBy({ it.fluency }, { it.technique }))?.technique,
         )
+    }
+
+    /** One in three is enough to count as helped or slow. */
+    private fun fluency(list: List<Placement>, slow: Long) = when {
+        list.count { it.helped } * 3 >= list.size -> Fluency.HELPED
+        list.count { it.think >= slow || it.mistakes > 0 } * 3 >= list.size -> Fluency.SLOW
+        else -> Fluency.FLUENT
     }
 
     private fun placements(game: Game): List<Placement> {
@@ -136,9 +140,7 @@ object Analyst {
             // A digit that was undone and put back counts only the first time.
             if (!solves || solver.values[e.cell] != 0) continue
             val technique = required(solver, e.cell)
-            out += Placement(
-                e.t, e.cell, e.digit, e.t - last, technique, mistakes, tips.toList(), EventKind.REVEAL in tips,
-            )
+            out += Placement(e.t, e.cell, e.digit, e.t - last, technique, mistakes, tips.toList())
             solver.place(e.cell, e.digit)
             last = e.t
             mistakes = 0
@@ -169,7 +171,7 @@ object Analyst {
         }
         return when {
             hidden -> Technique.HIDDEN_SINGLE
-            Integer.bitCount(s.cand[cell]) == 1 -> Technique.NAKED_SINGLE
+            s.cand[cell].countOneBits() == 1 -> Technique.NAKED_SINGLE
             else -> null
         }
     }

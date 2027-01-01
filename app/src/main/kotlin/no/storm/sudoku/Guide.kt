@@ -12,13 +12,14 @@ class GuidePage(val text: String, val look: BoardLook)
 /** Takes a step apart: the idea, what to look for on this board, and what follows from it. */
 fun Resources.guide(panel: Panel.Explain, base: BoardLook): List<GuidePage> {
     val step = panel.step
-    val region = step.searched().flatMap { Grid.units[it].toList() }.toSet()
+    val region = Grid.cellsIn(step.tintedUnits())
     fun look(
         notes: List<Int> = emptyList(), pattern: Set<Int> = emptySet(), second: Set<Int> = emptySet(),
         proof: Proof? = null, ghosts: Map<Int, Int> = emptyMap(),
-    ) = BoardLook(
-        base.values, base.givens, base.wrong, notes, pattern = pattern, secondPattern = second, region = region,
-        patternDigits = step.digits.toSet(), flagged = proof?.blockers.orEmpty(), closed = proof?.closed.orEmpty(), ghosts = ghosts,
+    ) = base.plain().copy(
+        notes = notes, pattern = pattern, secondPattern = second, region = region,
+        patternDigits = step.digits.toSet(), flagged = proof?.blockers.orEmpty(),
+        closed = proof?.closed.orEmpty(), ghosts = ghosts,
     )
 
     val cells = step.cells.toSet()
@@ -37,40 +38,32 @@ fun Resources.guide(panel: Panel.Explain, base: BoardLook): List<GuidePage> {
     )
     val conclusion = GuidePage(
         explain(step) + if (step.isPlacement) " " + getString(R.string.g_enter) else "",
-        BoardLook(
-            base.values, base.givens, base.wrong, if (step.isPlacement) emptyList() else panel.candidates,
-            pattern = cells, secondPattern = step.otherCells.toSet(), region = step.regionCells(),
-            patternDigits = step.digits.toSet(), strikes = step.eliminations.toSet(),
-        ),
+        base.plain().copy(notes = if (step.isPlacement) emptyList() else panel.candidates).showing(step),
     )
     return listOf(idea, evidence, conclusion)
 }
 
-/** The rows, columns or boxes to search, without the ones that only matter for the conclusion. */
-private fun Step.searched(): List<Int> = when (technique) {
-    NAKED_SINGLE -> Grid.unitsOf[placeCell].toList()
-    POINTING, CLAIMING -> units.take(1)
-    X_WING, SWORDFISH -> units.take(units.size / 2)
-    else -> units
-}
+/** A naked single has no unit of its own; what matters is everything its cell can see. */
+private fun Step.tintedUnits(): List<Int> =
+    if (technique == NAKED_SINGLE) Grid.unitsOf[placeCell].toList() else searchUnits
 
 private fun Resources.evidence(step: Step, panel: Panel.Explain): String {
-    val digits = join(step.digits.map { it.toString() })
-    val where = join(step.searched().map { unit(it) })
+    val digits = digits(step.digits)
+    val where = units(step.searchUnits)
     val first = step.cells[0]
     return when (step.technique) {
         FULL_HOUSE -> getString(R.string.g_full_house, where)
         NAKED_SINGLE -> getString(R.string.g_naked_single, cell(first)) +
             if (panel.proof.complete) "" else " " + getString(R.string.g_earlier)
         HIDDEN_SINGLE -> search(panel.proof, digits, where) + " " + getString(R.string.g_where)
-        POINTING, CLAIMING -> search(panel.proof, digits, where) + " " + getString(R.string.g_locked, unit(step.units[1]))
+        POINTING, CLAIMING -> search(panel.proof, digits, where) + " " + getString(R.string.g_locked, units(step.coverUnits))
         HIDDEN_PAIR, HIDDEN_TRIPLE -> search(panel.proof, digits, where) + " " + getString(R.string.g_hidden_set)
         X_WING, SWORDFISH -> search(panel.proof, digits, where) + " " +
-            getString(R.string.g_fish, join(step.units.drop(step.units.size / 2).map { unit(it) }))
+            getString(R.string.g_fish, units(step.coverUnits))
         SKYSCRAPER -> search(panel.proof, digits, where) + " " + getString(R.string.g_skyscraper)
         NAKED_PAIR, NAKED_TRIPLE -> getString(R.string.g_naked_set, where, digits)
         XY_WING -> {
-            val (a, b) = Grid.digits(panel.candidates[first]).toList()
+            val (a, b) = Grid.digits(panel.candidates[first])
             val (one, two) = step.cells.drop(1).sortedBy { panel.candidates[it] and Grid.bit(a) == 0 }
             getString(R.string.g_xy_wing, cell(first), a, b, cell(one), cell(two), step.digits[0])
         }

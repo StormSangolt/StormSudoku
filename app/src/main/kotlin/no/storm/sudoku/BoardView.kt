@@ -2,6 +2,8 @@ package no.storm.sudoku
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -20,17 +23,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.animation.core.VectorConverter
-import androidx.compose.animation.core.spring
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
@@ -40,19 +41,27 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import kotlin.math.abs
+import kotlin.math.max
 import no.storm.sudoku.engine.Elimination
 import no.storm.sudoku.engine.Grid
 import no.storm.sudoku.engine.Step
-import kotlin.math.abs
-import kotlin.math.max
+
+/** The cell in the middle of the board. */
+const val CENTER = 40
+
+private const val HOLD_MILLIS = 240L
 
 /** Everything the board can show at once. The same view serves play, lessons and replay. */
-class BoardLook(
+data class BoardLook(
     val values: List<Int>,
     val givens: List<Int>,
     val wrong: Set<Int> = emptySet(),
@@ -72,11 +81,20 @@ class BoardLook(
     /** Digits shown in a cell without being entered. */
     val ghosts: Map<Int, Int> = emptyMap(),
     /** 0..1 per cell, or -1 for no value. */
-    val heat: FloatArray? = null,
+    val heat: List<Float>? = null,
     val hidden: Boolean = false,
-)
+) {
+    /** Only the digits, as a start for marking something else. */
+    fun plain() = BoardLook(values, givens, wrong)
 
-fun Step.regionCells(): Set<Int> = units.flatMap { Grid.units[it].toList() }.toSet()
+    /** The full picture of [step]: its pattern, where it lies and what it rules out. */
+    fun showing(step: Step) = copy(
+        pattern = step.cells.toSet(), secondPattern = step.otherCells.toSet(), region = step.regionCells(),
+        patternDigits = step.digits.toSet(), strikes = step.eliminations.toSet(),
+    )
+}
+
+fun Step.regionCells(): Set<Int> = Grid.cellsIn(units)
 
 /** Short-lived motion on the board: gusts that roll out from a cell, and digits that land. */
 class Waves {
@@ -108,7 +126,7 @@ class Waves {
     fun tint(cell: Int): Float = active.maxOfOrNull { w ->
         if (cell !in w.cells) 0f
         else {
-            val d = max(abs(cell / 9 - w.origin / 9), abs(cell % 9 - w.origin % 9)).toFloat()
+            val d = max(abs(Grid.row(cell) - Grid.row(w.origin)), abs(Grid.col(cell) - Grid.col(w.origin))).toFloat()
             val x = w.progress.value * 12f - d
             if (x < 0f || x > 4f) 0f else if (x < 1f) x else (4f - x) / 3f
         }
@@ -121,7 +139,6 @@ class Waves {
 @Composable
 fun BoardView(
     look: BoardLook,
-    accent: Accent,
     modifier: Modifier = Modifier,
     waves: Waves? = null,
     onTap: ((Int) -> Unit)? = null,
@@ -130,6 +147,7 @@ fun BoardView(
     onLens: () -> Unit = {},
 ) {
     val palette = LocalPalette.current
+    val accent = palette.accent
     val measurer = rememberTextMeasurer(64)
     val density = LocalDensity.current
     var lens by remember { mutableStateOf<Lens?>(null) }
@@ -141,20 +159,10 @@ fun BoardView(
     BoxWithConstraints(modifier.aspectRatio(1f).zIndex(if (lens != null) 5f else 0f)) {
         val side = constraints.maxWidth.toFloat()
         val geo = remember(side) { Geometry(side, with(density) { 1.dp.toPx() }) }
-        val digitSize = with(density) { (geo.cell * 0.62f).toSp() }
-        val noteSize = with(density) { (geo.cell * 0.25f).toSp() }
-        val lensSize = with(density) { 26.dp.toSp() }
-        fun set(style: androidx.compose.ui.text.TextStyle) =
-            (1..9).map { measurer.measure(it.toString(), style) }
-
-        val black = remember(side) { set(Type.digit.copy(fontSize = digitSize, lineHeight = digitSize, fontWeight = FontWeight.Bold)) }
-        val medium = remember(side) { set(Type.digit.copy(fontSize = digitSize, lineHeight = digitSize)) }
-        val small = remember(side) { set(Type.body.copy(fontSize = noteSize, lineHeight = noteSize)) }
-        val smallBold = remember(side) { set(Type.body.copy(fontSize = noteSize, lineHeight = noteSize, fontWeight = FontWeight.Bold)) }
-        val lensDigits = remember(side) { set(Type.digit.copy(fontSize = lensSize, lineHeight = lensSize, fontWeight = FontWeight.Bold)) }
+        val digits = remember(side) { DigitSets(measurer, density, geo.cell) }
 
         // The marker glides to the next cell instead of jumping.
-        val marker = remember(geo) { Animatable(geo.topLeft(look.selected ?: 40), Offset.VectorConverter) }
+        val marker = remember(geo) { Animatable(geo.topLeft(look.selected ?: CENTER), Offset.VectorConverter) }
         var wasSelected by remember { mutableStateOf(look.selected != null) }
         LaunchedEffect(look.selected, geo) {
             val target = look.selected?.let(geo::topLeft)
@@ -165,45 +173,16 @@ fun BoardView(
         }
 
         val touch = if (onTap == null) Modifier else Modifier.pointerInput(geo) {
-            val key = 58.dp.toPx()
-            awaitEachGesture {
-                val down = awaitFirstDown()
-                val cell = geo.cellAt(down.position) ?: return@awaitEachGesture
-                down.consume()
-                tap?.invoke(cell)
-                val held = withTimeoutOrNull(240L) {
-                    while (true) {
-                        val change = awaitPointerEvent().changes.first()
-                        if (!change.pressed) break
-                        if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop * 1.5f) break
-                    }
-                } == null
-                if (!held || slide == null || !slidable(cell)) return@awaitEachGesture
-                val below = geo.top(cell) < key * 1.2f
-                val left = (geo.left(cell) + geo.cell / 2 - key * 1.5f).coerceIn(0f, side - key * 3)
-                val top = if (below) geo.top(cell) + geo.cell + key * 0.3f else geo.top(cell) - key * 3.3f
-                var current = Lens(cell, Offset(left, top), key, 0)
-                lens = current
-                lensMoved()
-                try {
-                    while (true) {
-                        val change = awaitPointerEvent().changes.first()
-                        change.consume()
-                        val digit = current.digitAt(change.position)
-                        if (digit != current.digit) {
-                            current = current.copy(digit = digit)
-                            lens = current
-                            if (digit != 0) lensMoved()
-                        }
-                        if (!change.pressed) {
-                            if (digit != 0) slide?.invoke(cell, digit)
-                            break
-                        }
-                    }
-                } finally {
-                    lens = null
-                }
-            }
+            boardGestures(
+                geo,
+                onTap = { tap?.invoke(it) },
+                canSlide = { slide != null && slidable(it) },
+                onLens = { next ->
+                    if (next != null && next.digit != lens?.digit && (lens == null || next.digit != 0)) lensMoved()
+                    lens = next
+                },
+                onSlide = { cell, digit -> slide?.invoke(cell, digit) },
+            )
         }
 
         Canvas(Modifier.fillMaxSize().then(touch)) {
@@ -217,31 +196,54 @@ fun BoardView(
                     palette.line, geo.hair * 1.3f, corner + Offset(geo.cell * (1 + k % 2), geo.cell * (1 + k / 2)),
                 )
             }
-            for (c in 0..80) drawFill(c, look, accent, palette, geo, waves)
+            for (c in Grid.CELLS) drawFill(c, look, accent, palette, geo, waves)
             if (look.selected != null && !look.hidden) drawRoundRect(
                 accent.fill, marker.value + Offset(geo.hair, geo.hair),
                 Size(geo.cell - geo.hair * 2, geo.cell - geo.hair * 2), CornerRadius(geo.cell * 0.26f),
             )
-            if (!look.hidden) for (c in 0..80) {
+            if (!look.hidden) for (c in Grid.CELLS) {
                 val size = waves?.scaleOf(c) ?: 1f
                 scale(size, geo.topLeft(c) + Offset(geo.cell / 2, geo.cell / 2)) {
-                    drawContent(c, look, accent, palette, geo, black, medium, small, smallBold)
+                    drawContent(c, look, accent, palette, geo, digits)
                 }
             }
         }
         if (onTap != null) CellSemantics(look, geo, onTap)
-        lens?.let { l -> Canvas(Modifier.fillMaxSize()) { drawLens(l, accent, palette, lensDigits) } }
+        lens?.let { l -> Canvas(Modifier.fillMaxSize()) { drawLens(l, accent, palette, digits.lens) } }
     }
 }
 
-private class Geometry(side: Float, val hair: Float) {
+/** The digits 1 to 9, measured once in each size and weight the board needs. */
+private class DigitSets(private val measurer: TextMeasurer, density: Density, cell: Float) {
+    private val digit = with(density) { (cell * 0.62f).toSp() }.let { Type.digit.copy(fontSize = it, lineHeight = it) }
+    private val note = with(density) { (cell * 0.25f).toSp() }.let { Type.body.copy(fontSize = it, lineHeight = it) }
+
+    val given = measure(digit.copy(fontWeight = FontWeight.Bold))
+    val entered = measure(digit)
+    val notePlain = measure(note)
+    val noteStrong = measure(note.copy(fontWeight = FontWeight.Bold))
+    val lens = with(density) { 26.dp.toSp() }
+        .let { measure(Type.digit.copy(fontSize = it, lineHeight = it, fontWeight = FontWeight.Bold)) }
+
+    private fun measure(style: TextStyle): List<TextLayoutResult> = (1..9).map { measurer.measure(it.toString(), style) }
+}
+
+private class Geometry(private val side: Float, val hair: Float) {
     val gap = hair * 4
     val cell = (side - gap * 2) / 9
     val block = cell * 3
     private fun at(i: Int) = i * cell + i / 3 * gap
-    fun left(c: Int) = at(c % 9)
-    fun top(c: Int) = at(c / 9)
+    fun left(c: Int) = at(Grid.col(c))
+    fun top(c: Int) = at(Grid.row(c))
     fun topLeft(c: Int) = Offset(left(c), top(c))
+
+    /** Nine keys above [cell], or below it near the top of the board. */
+    fun lensAt(cell: Int, key: Float): Lens {
+        val left = (left(cell) + this.cell / 2 - key * 1.5f).coerceIn(0f, side - key * 3)
+        val top = if (top(cell) < key * 1.2f) top(cell) + this.cell + key * 0.3f else top(cell) - key * 3.3f
+        return Lens(Offset(left, top), key, 0)
+    }
+
     fun cellAt(p: Offset): Int? {
         val n = (0..8).lastOrNull { at(it) <= p.x } ?: return null
         val r = (0..8).lastOrNull { at(it) <= p.y } ?: return null
@@ -249,13 +251,53 @@ private class Geometry(side: Float, val hair: Float) {
     }
 }
 
-private data class Lens(val cell: Int, val origin: Offset, val key: Float, val digit: Int) {
+private data class Lens(val origin: Offset, val key: Float, val digit: Int) {
     fun digitAt(p: Offset): Int {
         val x = ((p.x - origin.x) / key)
         val y = ((p.y - origin.y) / key)
         // A little slack around the edges, so a sloppy slide still lands.
         if (x < -0.4f || y < -0.4f || x >= 3.4f || y >= 3.15f) return 0
         return y.toInt().coerceIn(0, 2) * 3 + x.toInt().coerceIn(0, 2) + 1
+    }
+}
+
+/**
+ * A tap chooses a cell at once. Holding it opens the lens, and the digit under the finger when it lifts
+ * is the one picked. [onLens] gets every change of the lens, and null when it closes.
+ */
+private suspend fun PointerInputScope.boardGestures(
+    geo: Geometry, onTap: (Int) -> Unit, canSlide: (Int) -> Boolean, onLens: (Lens?) -> Unit, onSlide: (Int, Int) -> Unit,
+) = awaitEachGesture {
+    val down = awaitFirstDown()
+    val cell = geo.cellAt(down.position) ?: return@awaitEachGesture
+    down.consume()
+    onTap(cell)
+    val held = withTimeoutOrNull(HOLD_MILLIS) {
+        while (true) {
+            val change = awaitPointerEvent().changes.first()
+            if (!change.pressed) break
+            if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop * 1.5f) break
+        }
+    } == null
+    if (!held || !canSlide(cell)) return@awaitEachGesture
+    var lens = geo.lensAt(cell, 58.dp.toPx())
+    onLens(lens)
+    try {
+        while (true) {
+            val change = awaitPointerEvent().changes.first()
+            change.consume()
+            val digit = lens.digitAt(change.position)
+            if (digit != lens.digit) {
+                lens = lens.copy(digit = digit)
+                onLens(lens)
+            }
+            if (!change.pressed) {
+                if (digit != 0) onSlide(cell, digit)
+                break
+            }
+        }
+    } finally {
+        onLens(null)
     }
 }
 
@@ -289,17 +331,15 @@ private fun DrawScope.drawFill(c: Int, look: BoardLook, accent: Accent, palette:
 }
 
 private fun DrawScope.drawContent(
-    c: Int, look: BoardLook, accent: Accent, palette: Palette, geo: Geometry,
-    black: List<TextLayoutResult>, medium: List<TextLayoutResult>,
-    small: List<TextLayoutResult>, smallBold: List<TextLayoutResult>,
+    c: Int, look: BoardLook, accent: Accent, palette: Palette, geo: Geometry, digits: DigitSets,
 ) {
     val topLeft = geo.topLeft(c)
     val value = look.values[c]
     val strong = c == look.selected || c in look.pattern
     val ink = look.inkFor(c, accent, palette)
     if (value != 0) {
-        val layout = (if (look.givens[c] != 0) black else medium)[value - 1]
-        drawText(layout, ink, topLeft + Offset((geo.cell - layout.size.width) / 2, (geo.cell - layout.size.height) / 2))
+        val layout = (if (look.givens[c] != 0) digits.given else digits.entered)[value - 1]
+        drawCentered(layout, ink, topLeft, geo.cell)
         if (c in look.wrong) {
             val m = geo.cell * 0.2f
             drawLine(
@@ -307,10 +347,7 @@ private fun DrawScope.drawContent(
             )
         }
     } else if (c in look.ghosts) {
-        val layout = medium[look.ghosts.getValue(c) - 1]
-        drawText(
-            layout, ink, topLeft + Offset((geo.cell - layout.size.width) / 2, (geo.cell - layout.size.height) / 2), alpha = 0.62f,
-        )
+        drawCentered(digits.entered[look.ghosts.getValue(c) - 1], ink, topLeft, geo.cell, alpha = 0.62f)
     } else if (c in look.closed) {
         val m = geo.cell * 0.36f
         val pen = geo.hair * 1.8f
@@ -318,9 +355,9 @@ private fun DrawScope.drawContent(
         drawLine(palette.muted, topLeft + Offset(m, geo.cell - m), topLeft + Offset(geo.cell - m, m), pen, StrokeCap.Round)
     } else if (look.notes.isNotEmpty() && look.notes[c] != 0) {
         for (d in Grid.digits(look.notes[c])) {
-            val struck = look.strikes.any { it.cell == c && it.digit == d }
+            val struck = Elimination(c, d) in look.strikes
             val hot = struck || strong && d in look.patternDigits || look.sameDigit == d
-            val layout = (if (hot) smallBold else small)[d - 1]
+            val layout = (if (hot) digits.noteStrong else digits.notePlain)[d - 1]
             val center = topLeft + Offset(
                 geo.cell * (0.21f + (d - 1) % 3 * 0.29f), geo.cell * (0.21f + (d - 1) / 3 * 0.29f),
             )
@@ -357,13 +394,13 @@ private fun DrawScope.drawLens(l: Lens, accent: Accent, palette: Palette, digits
         val on = d == l.digit
         if (on) drawRoundRect(accent.fill, key, Size(l.key, l.key), CornerRadius(17.dp.toPx()))
         if (on) drawRoundRect(accent.ink, key, Size(l.key, l.key), CornerRadius(17.dp.toPx()), Stroke(2.dp.toPx()))
-        val t = digits[d - 1]
-        drawText(
-            t, if (on) accent.ink else palette.ground,
-            key + Offset((l.key - t.size.width) / 2, (l.key - t.size.height) / 2),
-        )
+        drawCentered(digits[d - 1], if (on) accent.ink else palette.ground, key, l.key)
     }
 }
+
+/** Draws [text] in the middle of a square with its corner at [topLeft]. */
+private fun DrawScope.drawCentered(text: TextLayoutResult, color: Color, topLeft: Offset, side: Float, alpha: Float = 1f) =
+    drawText(text, color, topLeft + Offset((side - text.size.width) / 2, (side - text.size.height) / 2), alpha = alpha)
 
 /** Invisible nodes that let TalkBack read and choose each cell. */
 @Composable
@@ -373,8 +410,8 @@ private fun CellSemantics(look: BoardLook, geo: Geometry, onTap: (Int) -> Unit) 
     val empty = stringResource(R.string.a11y_empty)
     val wrong = stringResource(R.string.a11y_wrong)
     val cell = with(density) { geo.cell.toDp() }
-    for (c in 0..80) {
-        val place = res.getString(R.string.cell_name, c / 9 + 1, c % 9 + 1)
+    for (c in Grid.CELLS) {
+        val place = res.cell(c)
         val content = when {
             look.hidden || look.values[c] == 0 -> empty
             c in look.wrong -> "${look.values[c]}, $wrong"

@@ -13,7 +13,6 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -45,14 +44,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
-import no.storm.sudoku.engine.Level
-import no.storm.sudoku.engine.Scoring
-import no.storm.sudoku.engine.Summary
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
+import no.storm.sudoku.engine.Level
+import no.storm.sudoku.engine.Scoring
+import no.storm.sudoku.engine.Summary
 
 private const val CHART_ROUNDS = 20
 private const val LIST_ROUNDS = 50
@@ -149,9 +148,9 @@ private fun Rounds(model: AppModel, level: Level) {
         }
         val recent = rounds.takeLast(CHART_ROUNDS)
         if (recent.size >= 2) {
-            Trend(R.string.c_points, recent, accent, { it.score.toFloat() }, 100f, { it.toInt().toString() })
-            Trend(R.string.c_time, recent, accent, { it.elapsed.toFloat() }, null, { time(it.toLong()) })
-            Trend(R.string.c_mistakes, recent, accent, { it.mistakes.toFloat() }, null, { it.toInt().toString() })
+            Trend(R.string.c_points, recent, { it.score.toFloat() }, 100f, { it.toInt().toString() })
+            Trend(R.string.c_time, recent, { it.elapsed.toFloat() }, null, { time(it.toLong()) })
+            Trend(R.string.c_mistakes, recent, { it.mistakes.toFloat() }, null, { it.toInt().toString() })
         } else Label(
             stringResource(R.string.stats_one), modifier = Modifier.padding(horizontal = 20.dp), color = palette.muted,
         )
@@ -192,10 +191,11 @@ private fun Figure(title: Int, value: String, modifier: Modifier) = Column(modif
 /** One measure over the latest rounds. Touch or drag to read a single round. */
 @Composable
 private fun Trend(
-    title: Int, rounds: List<Summary>, accent: Accent,
+    title: Int, rounds: List<Summary>,
     value: (Summary) -> Float, ceiling: Float?, format: (Float) -> String,
 ) {
     val palette = LocalPalette.current
+    val accent = palette.accent
     var picked by remember(rounds) { mutableStateOf<Int?>(null) }
     val shown = picked ?: rounds.lastIndex
     val top = ceiling ?: rounds.maxOf(value).coerceAtLeast(1f)
@@ -212,16 +212,7 @@ private fun Trend(
     Canvas(
         Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp).height(88.dp)
             .semantics { contentDescription = description }
-            .pointerInput(rounds) {
-                fun at(x: Float) = (x / size.width * rounds.lastIndex).roundToInt().coerceIn(0, rounds.lastIndex)
-                detectTapGestures { picked = at(it.x) }
-            }
-            .pointerInput(rounds) {
-                detectHorizontalDragGestures { change, _ ->
-                    change.consume()
-                    picked = (change.position.x / size.width * rounds.lastIndex).roundToInt().coerceIn(0, rounds.lastIndex)
-                }
-            },
+            .scrub(rounds) { picked = (it * rounds.lastIndex).roundToInt() },
     ) {
         val r = 5.dp.toPx()
         val h = size.height - 2 * r

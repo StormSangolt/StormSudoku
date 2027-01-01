@@ -3,18 +3,10 @@ package no.storm.sudoku
 import android.app.Activity
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.semantics.selected
-import kotlin.math.absoluteValue
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,8 +15,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -34,10 +28,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -45,13 +45,16 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import kotlin.math.absoluteValue
 import no.storm.sudoku.engine.Level
 
 /** Dark or light status bar icons, depending on what lies behind them. */
@@ -162,7 +165,7 @@ fun Page(title: String, onBack: (() -> Unit)? = null, modifier: Modifier = Modif
             Label(title, Type.title)
         }
         Column(
-            Modifier.weight(1f).widthIn(max = 620.dp).fillMaxWidth().verticalScroll(rememberScrollState())
+            Modifier.weight(1f).widthIn(max = PAGE_WIDTH).fillMaxWidth().verticalScroll(rememberScrollState())
                 .then(if (onBack != null) Modifier.windowInsetsPadding(WindowInsets.navigationBars) else Modifier)
                 .padding(bottom = 24.dp),
         ) {
@@ -176,6 +179,19 @@ fun Page(title: String, onBack: (() -> Unit)? = null, modifier: Modifier = Modif
 
 val MENU_HEIGHT = 66.dp
 
+/** Text and charts get no wider than this on tablets and unfolded phones. */
+val PAGE_WIDTH = 620.dp
+
+/** Reads a chart by touch: [onScrub] gets the place under the finger, 0..1 from left to right. */
+fun Modifier.scrub(key: Any?, onScrub: (Float) -> Unit): Modifier = this
+    .pointerInput(key) { detectTapGestures { onScrub((it.x / size.width).coerceIn(0f, 1f)) } }
+    .pointerInput(key) {
+        detectHorizontalDragGestures { change, _ ->
+            change.consume()
+            onScrub((change.position.x / size.width).coerceIn(0f, 1f))
+        }
+    }
+
 /** Always in the same place on the four main pages, with a marker that glides to the open one. */
 @Composable
 fun Menu(open: Int, onPick: (Screen) -> Unit) {
@@ -185,7 +201,7 @@ fun Menu(open: Int, onPick: (Screen) -> Unit) {
     val at by animateFloatAsState(shown.toFloat(), spring(0.72f, 420f), label = "menu")
     Box(Modifier.fillMaxWidth().background(palette.ground).navigationBarsPadding(), Alignment.Center) {
         Row(
-            Modifier.widthIn(max = 620.dp).fillMaxWidth().height(MENU_HEIGHT).padding(horizontal = 8.dp).drawBehind {
+            Modifier.widthIn(max = PAGE_WIDTH).fillMaxWidth().height(MENU_HEIGHT).padding(horizontal = 8.dp).drawBehind {
                 val w = size.width / Screen.TABS.size
                 val mark = Size(52.dp.toPx(), 30.dp.toPx())
                 drawRoundRect(

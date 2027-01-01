@@ -3,6 +3,7 @@ package no.storm.sudoku
 import android.content.Context
 import android.util.AtomicFile
 import android.util.Log
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -12,7 +13,6 @@ import kotlinx.serialization.json.Json
 import no.storm.sudoku.engine.Game
 import no.storm.sudoku.engine.Summary
 import no.storm.sudoku.engine.Technique
-import java.io.File
 
 enum class ThemeChoice { SYSTEM, LIGHT, DARK }
 

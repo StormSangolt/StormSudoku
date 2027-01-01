@@ -9,17 +9,17 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
+import java.time.LocalDate
+import java.util.UUID
 import no.storm.sudoku.engine.Analyst
 import no.storm.sudoku.engine.Coach
 import no.storm.sudoku.engine.EventKind
 import no.storm.sudoku.engine.Game
 import no.storm.sudoku.engine.Level
-import no.storm.sudoku.engine.PuzzleBank
 import no.storm.sudoku.engine.Proof
+import no.storm.sudoku.engine.PuzzleBank
 import no.storm.sudoku.engine.Step
 import no.storm.sudoku.engine.Technique
-import java.time.LocalDate
-import java.util.UUID
 
 sealed interface Screen {
     /** Place in the menu at the bottom, or -1 for screens that cover it. */
@@ -59,6 +59,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     val stack = mutableStateListOf<Screen>(Screen.Home)
     val screen get() = stack.last()
 
+    /** The board being played, or null on the other screens. */
+    val openSlot get() = (screen as? Screen.Play)?.slot
+
     var settings by mutableStateOf(store.settings())
         private set
     var history by mutableStateOf(store.history())
@@ -73,16 +76,25 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var clock by mutableLongStateOf(0L)
         private set
 
+    /** The level in view on the home screen; it also sets the tone of the other pages. */
+    var homeLevel by mutableStateOf(Coach.suggest(history))
+
+    /** Where the front page is between levels, 0..4, while it is being swiped. */
+    var homePosition by mutableFloatStateOf(homeLevel.ordinal.toFloat())
+    var statsLevel by mutableStateOf(history.maxByOrNull { it.finishedAt }?.level ?: homeLevel)
+
+    /** Boards swapped out from the front page, kept until the new one is started. */
+    private val replaced = mutableStateMapOf<String, Game>()
+
+    /** The last tip given on each board. Reading the same one again is free. */
+    private val told = mutableMapOf<String, Pair<EventKind, Any?>>()
+
+    private val finishedCache = mutableMapOf<String, Game>()
+
     init {
         for (level in Level.entries) boards[level.name] = store.active(level.name) ?: fresh(level)
         refreshDaily()
     }
-
-    /** The level in view on the home screen; it also sets the tone of the other pages. */
-    var homeLevel by mutableStateOf(Coach.suggest(history))
-    /** Where the front page is between levels, 0..4, while it is being swiped. */
-    var homePosition by mutableFloatStateOf(homeLevel.ordinal.toFloat())
-    var statsLevel by mutableStateOf(history.maxByOrNull { it.finishedAt }?.level ?: homeLevel)
 
     fun toneOf(screen: Screen): Level = when (screen) {
         is Screen.Play -> boards.getValue(screen.slot).level
@@ -101,7 +113,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun refreshDaily() {
         today = LocalDate.now().toEpochDay()
         // A daily board that is open keeps going past midnight.
-        if ((screen as? Screen.Play)?.slot == DAILY) return
+        if (openSlot == DAILY) return
         if (boards[DAILY]?.dailyDay == today) return
         val saved = store.active(DAILY)?.takeIf { it.dailyDay == today }
         boards[DAILY] = saved ?: PuzzleBank.daily(today).let { (level, puzzle) ->
@@ -127,9 +139,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun back() {
-        (screen as? Screen.Play)?.let {
-            persist(it.slot)
-            retire(it.slot)
+        openSlot?.let {
+            persist(it)
+            retire(it)
         }
         if (stack.size > 1) stack.removeAt(stack.lastIndex)
         refreshDaily()
@@ -146,9 +158,6 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         panel = if (game.limitReached) Panel.Limit else Panel.Pad
         open(Screen.Play(slot))
     }
-
-    /** Boards swapped out from the front page, kept until the new one is started. */
-    private val replaced = mutableStateMapOf<String, Game>()
 
     fun canBringBack(level: Level) = level.name in replaced && !boards.getValue(level.name).hasStarted
 
@@ -178,6 +187,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     // Playing
 
+    /** False while the clock stands still and the board takes no input. */
     val running get() = panel != Panel.Paused && panel != Panel.Limit
 
     fun tick(millis: Long) {
@@ -204,9 +214,6 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         store.save(slot, stamped)
     }
 
-    /** The last tip given on each board. Reading the same one again is free. */
-    private val told = mutableMapOf<String, Pair<EventKind, Any?>>()
-
     fun tip(slot: String, kind: EventKind, selected: Int?) {
         val game = boards.getValue(slot)
         val step = game.nextStep()
@@ -225,12 +232,14 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             is Panel.Check -> shown.cells to game.values to game.notes
             else -> step
         }
-        if (told.put(slot + game.id, key) != key) change(slot) { it.logTip(kind, (shown as? Panel.Reveal)?.cell ?: -1) }
+        if (told.put(game.id, key) != key) change(slot) { it.logTip(kind, (shown as? Panel.Reveal)?.cell ?: -1) }
     }
 
     fun restart(slot: String) {
         val game = boards.getValue(slot).restart()
         boards[slot] = game
+        // The new round starts with full points, so its tips cost again.
+        told -= game.id
         clock = 0
         panel = Panel.Pad
         store.save(slot, game)
@@ -247,7 +256,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** Called when the closing animation is over. */
     fun showResult(slot: String) {
         val game = boards.getValue(slot)
-        if (!game.isSolved || (screen as? Screen.Play)?.slot != slot) return
+        if (!game.isSolved || openSlot != slot) return
         stack[stack.lastIndex] = Screen.Result(game.id, fresh = true)
         retire(slot)
     }
@@ -255,11 +264,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** Swaps a finished board for a new one, also when the player left before the animation ended. */
     fun retire(slot: String) {
         val game = boards[slot] ?: return
-        if (!game.isSolved) return
-        if (slot != DAILY) boards[slot] = fresh(game.level)
+        if (game.isSolved && slot != DAILY) boards[slot] = fresh(game.level)
     }
-
-    private val finishedCache = mutableMapOf<String, Game>()
 
     fun finished(id: String): Game? = finishedCache[id] ?: store.finished(id)?.also { finishedCache[id] = it }
 
