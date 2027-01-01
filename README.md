@@ -32,6 +32,10 @@ Android godtar bare oppdateringer som er signert med samme nøkkel, så ta godt 
 
 - `engine`: ren Kotlin uten Android. Løser, brettgenerator, spilltilstand, tips og analyse.
 - `app`: grensesnittet i Jetpack Compose.
+  - `AppModel`: navigasjon, brett, tips og lagring. `Store` skriver filene.
+  - `Round`: alt spilleren kan gjøre på et åpent brett. `PlayScreen` og `PlayPanels` viser det.
+  - `BoardView`: tegner brettet i spill, leksjoner og avspilling, ut fra en `BoardLook`.
+  - `Guide` og `Words`: gjør steg fra motoren om til forklaringer.
 
 ```
 ./gradlew :engine:test :app:testDebugUnitTest   # tester, skjermbilder i app/build/shots

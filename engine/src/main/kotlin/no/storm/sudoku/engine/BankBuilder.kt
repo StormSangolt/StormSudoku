@@ -3,6 +3,7 @@ package no.storm.sudoku.engine
 import java.io.File
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.concurrent.thread
+import kotlin.math.abs
 import kotlin.random.Random
 
 private const val LESSONS_PER_TECHNIQUE = 4
@@ -38,10 +39,10 @@ private fun lessons(puzzles: List<String>): List<String> {
             val step = solver.next() ?: break
             if (used.add(step.technique)) {
                 val open = solver.values.count { it == 0 }
-                val cost = (step.cells.size + step.otherCells.size) * 6 + kotlin.math.abs(open - 38) +
+                val cost = (step.cells.size + step.otherCells.size) * 6 + abs(open - 38) +
                     (if (step.isPlacement) 0 else 8 / step.eliminations.size) +
                     // The lesson text describes fish by rows, so show those first.
-                    (if (step.technique in ROW_FIRST && step.units[0] >= 9) 40 else 0)
+                    (if (step.technique in ROW_FIRST && step.units[0] !in Grid.ROWS) 40 else 0)
                 best.getValue(step.technique) += cost to
                     "${step.technique} ${Grid.format(solver.values)} ${solver.cand.joinToString(",")}"
             }

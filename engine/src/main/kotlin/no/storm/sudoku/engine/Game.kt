@@ -51,12 +51,14 @@ data class Game(
 ) {
     val isSolved get() = values == solution
     val limitReached get() = mistakes >= MISTAKE_LIMIT && !pastLimit
+    val tipCount get() = events.count { it.kind.isTip }
     val hasStarted get() = events.isNotEmpty() || notes.any { it != 0 }
 
     fun isGiven(cell: Int) = givens[cell] != 0
     fun isWrong(cell: Int) = values[cell] != 0 && values[cell] != solution[cell]
     fun isLocked(cell: Int) = values[cell] == solution[cell]
-    fun remaining(digit: Int) = 9 - (0..80).count { values[it] == digit && solution[it] == digit }
+    fun wrongCells(): Set<Int> = Grid.CELLS.filter(::isWrong).toSet()
+    fun remaining(digit: Int) = 9 - Grid.CELLS.count { values[it] == digit && solution[it] == digit }
 
     /** Correct digits are locked; entering the same wrong digit again takes it away. */
     fun enter(cell: Int, digit: Int, tidyNotes: Boolean = true): Game = when {
@@ -98,7 +100,7 @@ data class Game(
 
     fun undo(): Game {
         val last = history.lastOrNull() ?: return this
-        val changes = (0..80).filter { values[it] != last.values[it] }.map {
+        val changes = Grid.CELLS.filter { values[it] != last.values[it] }.map {
             if (last.values[it] == 0) Event(elapsed, EventKind.CLEAR, it)
             else Event(elapsed, EventKind.RESTORE, it, last.values[it])
         }
@@ -114,7 +116,7 @@ data class Game(
     private fun solver(): Solver {
         val v = IntArray(81) { if (isLocked(it)) values[it] else 0 }
         val c = Grid.candidates(v)
-        for (i in 0..80) c[i] = c[i] and ruledOut[i].inv()
+        for (i in Grid.CELLS) c[i] = c[i] and ruledOut[i].inv()
         return Solver(v, c)
     }
 
@@ -153,11 +155,11 @@ data class Game(
             if (step.isPlacement) return step.placeCell
             s.apply(step)
         }
-        return (0..80).firstOrNull { !isLocked(it) }
+        return Grid.CELLS.firstOrNull { !isLocked(it) }
     }
 
     /** Wrong digits, and cells whose notes leave out the right digit. */
-    fun problems(): List<Int> = (0..80).filter {
+    fun problems(): List<Int> = Grid.CELLS.filter {
         isWrong(it) || values[it] == 0 && notes[it] != 0 && notes[it] and Grid.bit(solution[it]) == 0
     }
 
@@ -172,10 +174,11 @@ data class Game(
         )
     }
 
-    private fun remember() = copy(history = (history + Snapshot(values, notes)).takeLast(200))
+    private fun remember() = copy(history = (history + Snapshot(values, notes)).takeLast(MAX_UNDO))
 
     companion object {
         const val MISTAKE_LIMIT = 4
+        private const val MAX_UNDO = 200
 
         fun new(id: String, level: Level, givens: IntArray, dailyDay: Long? = null) =
             Game(id, level, givens.toList(), BruteForce.solve(givens)!!.toList(), dailyDay)

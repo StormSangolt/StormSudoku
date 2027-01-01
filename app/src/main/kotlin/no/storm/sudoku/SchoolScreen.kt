@@ -2,14 +2,14 @@ package no.storm.sudoku
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -26,6 +26,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import no.storm.sudoku.engine.Grid
 import no.storm.sudoku.engine.Level
 import no.storm.sudoku.engine.PuzzleBank
 import no.storm.sudoku.engine.Step
@@ -70,8 +71,8 @@ private fun TechniqueTile(technique: Technique, done: Boolean, modifier: Modifie
         Canvas(Modifier.size(54.dp)) {
             val gap = 2.dp.toPx()
             val u = (size.width - gap * 2) / 9
-            for (c in 0..80) {
-                val center = Offset((c % 9 + 0.5f) * u + c % 9 / 3 * gap, (c / 9 + 0.5f) * u + c / 27 * gap)
+            for (c in Grid.CELLS) {
+                val center = Offset((Grid.col(c) + 0.5f) * u + Grid.col(c) / 3 * gap, (Grid.row(c) + 0.5f) * u + Grid.row(c) / 3 * gap)
                 val hit = c in step.cells
                 val out = step.eliminations.any { it.cell == c } || c in step.otherCells
                 when {
@@ -106,19 +107,13 @@ fun LearnScreen(model: AppModel, technique: Technique) {
         val cand = remember(index) { lesson.cand.toList() }
         // Plain singles are found by looking at digits, so candidates would only be noise.
         val notes = if (technique.isSingle && technique != Technique.NAKED_SINGLE) emptyList() else cand
-        val base = BoardLook(values, values, notes = notes, selected = missed)
         val step = found
-        val look = if (step == null) base else {
+        val look = if (step == null) BoardLook(values, values, notes = notes, selected = missed) else {
             val shown = if (step.isPlacement && index > 0) values.toMutableList().also { it[step.placeCell] = step.placeDigit } else values
-            BoardLook(shown, values, notes = notes).let { b ->
-                BoardLook(
-                    b.values, b.givens, notes = notes, pattern = step.cells.toSet(), secondPattern = step.otherCells.toSet(),
-                    region = step.regionCells(), patternDigits = step.digits.toSet(), strikes = step.eliminations.toSet(),
-                )
-            }
+            BoardLook(shown, values, notes = notes).showing(step)
         }
         BoardView(
-            look, accent, Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+            look, Modifier.fillMaxWidth().padding(horizontal = 8.dp),
             onTap = if (step != null) null else { cell ->
                 if (values[cell] == 0) {
                     val hit = lesson.answer(cell)

@@ -10,13 +10,7 @@ class Solver(values: IntArray, candidates: IntArray = Grid.candidates(values)) {
 
     val isSolved get() = values.none { it == 0 }
 
-    fun next(max: Technique = XY_CHAIN): Step? {
-        for (t in Technique.entries) {
-            if (t > max) return null
-            find(t)?.let { return it }
-        }
-        return null
-    }
+    fun next(): Step? = Technique.entries.firstNotNullOfOrNull(::find)
 
     fun apply(step: Step) {
         if (step.isPlacement) place(step.placeCell, step.placeDigit)
@@ -65,8 +59,9 @@ class Solver(values: IntArray, candidates: IntArray = Grid.candidates(values)) {
 
     /** Everything holding [digit] that sees all of [from]. */
     private fun seenByAll(from: List<Int>, digit: Int, except: Collection<Int> = from): List<Elimination> =
-        removals((0..80).filter { c -> c !in except && from.all { Grid.sees(it, c) } }, digit)
+        removals(Grid.CELLS.filter { c -> c !in except && from.all { Grid.sees(it, c) } }, digit)
 
+    /** What is already on the board that makes [step] true. */
     fun proof(step: Step): Proof {
         val blockers = mutableSetOf<Int>()
         val closed = mutableSetOf<Int>()
@@ -76,7 +71,7 @@ class Solver(values: IntArray, candidates: IntArray = Grid.candidates(values)) {
             var left = cells
             while (left.isNotEmpty()) {
                 // As few digits as possible, so that there is less to look at.
-                val best = (0..80).filter { values[it] == digit }.maxByOrNull { b -> left.count { Grid.sees(b, it) } }
+                val best = Grid.CELLS.filter { values[it] == digit }.maxByOrNull { b -> left.count { Grid.sees(b, it) } }
                 val rest = left.filter { best == null || !Grid.sees(best, it) }
                 if (rest.size == left.size) {
                     complete = false
@@ -92,12 +87,7 @@ class Solver(values: IntArray, candidates: IntArray = Grid.candidates(values)) {
                 if (seen != null) blockers += seen else complete = false
             }
             HIDDEN_SINGLE, POINTING, CLAIMING, HIDDEN_PAIR, HIDDEN_TRIPLE, X_WING, SWORDFISH, SKYSCRAPER -> {
-                val searched = when (step.technique) {
-                    X_WING, SWORDFISH -> step.units.take(step.units.size / 2)
-                    SKYSCRAPER -> step.units
-                    else -> step.units.take(1)
-                }
-                for (u in searched) for (d in step.digits) {
+                for (u in step.searchUnits) for (d in step.digits) {
                     close(Grid.units[u].filter { values[it] == 0 && it !in step.cells && !has(it, d) }, d)
                 }
             }
@@ -110,51 +100,41 @@ class Solver(values: IntArray, candidates: IntArray = Grid.candidates(values)) {
     fun singleAt(cell: Int): Step? {
         if (values[cell] != 0) return null
         val units = Grid.unitsOf[cell].toList()
-        for (u in units) if (Grid.units[u].all { it == cell || values[it] != 0 } && Integer.bitCount(cand[cell]) == 1) {
-            val d = Grid.lowestDigit(cand[cell])
-            return Step(FULL_HOUSE, listOf(cell), listOf(d), listOf(u), placeCell = cell, placeDigit = d)
+        for (u in units) if (Grid.units[u].all { it == cell || values[it] != 0 } && cand[cell].countOneBits() == 1) {
+            return Step.place(FULL_HOUSE, cell, Grid.lowestDigit(cand[cell]), u)
         }
         for (u in units.sortedDescending()) for (d in Grid.digits(cand[cell])) if (spots(u, d).size == 1) {
-            return Step(HIDDEN_SINGLE, listOf(cell), listOf(d), listOf(u), placeCell = cell, placeDigit = d)
+            return Step.place(HIDDEN_SINGLE, cell, d, u)
         }
-        if (Integer.bitCount(cand[cell]) != 1) return null
-        val d = Grid.lowestDigit(cand[cell])
-        return Step(NAKED_SINGLE, listOf(cell), listOf(d), placeCell = cell, placeDigit = d)
+        return if (cand[cell].countOneBits() == 1) Step.place(NAKED_SINGLE, cell, Grid.lowestDigit(cand[cell])) else null
     }
 
     private fun fullHouse(): Step? {
         for (u in Grid.units.indices) {
-            val empty = Grid.units[u].filter { values[it] == 0 }
-            if (empty.size == 1 && Integer.bitCount(cand[empty[0]]) == 1) {
-                val d = Grid.lowestDigit(cand[empty[0]])
-                return Step(FULL_HOUSE, empty, listOf(d), listOf(u), placeCell = empty[0], placeDigit = d)
-            }
+            val cell = Grid.units[u].singleOrNull { values[it] == 0 } ?: continue
+            if (cand[cell].countOneBits() == 1) return Step.place(FULL_HOUSE, cell, Grid.lowestDigit(cand[cell]), u)
         }
         return null
     }
 
     private fun hiddenSingle(): Step? {
         // Boxes first: they are the easiest to spot by eye.
-        for (u in (18..26) + (0..17)) for (d in 1..9) {
-            val s = spots(u, d)
-            if (s.size == 1) return Step(HIDDEN_SINGLE, s, listOf(d), listOf(u), placeCell = s[0], placeDigit = d)
+        for (u in Grid.BOXES + LINES) for (d in 1..9) {
+            spots(u, d).singleOrNull()?.let { return Step.place(HIDDEN_SINGLE, it, d, u) }
         }
         return null
     }
 
     private fun nakedSingle(): Step? {
-        for (c in 0..80) if (Integer.bitCount(cand[c]) == 1) {
-            val d = Grid.lowestDigit(cand[c])
-            return Step(NAKED_SINGLE, listOf(c), listOf(d), placeCell = c, placeDigit = d)
-        }
-        return null
+        val cell = Grid.CELLS.firstOrNull { cand[it].countOneBits() == 1 } ?: return null
+        return Step.place(NAKED_SINGLE, cell, Grid.lowestDigit(cand[cell]))
     }
 
     private fun pointing(): Step? {
-        for (b in 18..26) for (d in 1..9) {
+        for (b in Grid.BOXES) for (d in 1..9) {
             val s = spots(b, d)
             if (s.size < 2) continue
-            for (line in lines(s)) {
+            for (line in sharedLines(s)) {
                 val e = removals(Grid.units[line].filter { it !in s }, d)
                 if (e.isNotEmpty()) return Step(POINTING, s, listOf(d), listOf(b, line), eliminations = e)
             }
@@ -162,16 +142,15 @@ class Solver(values: IntArray, candidates: IntArray = Grid.candidates(values)) {
         return null
     }
 
-    private fun lines(s: List<Int>): List<Int> = buildList {
-        if (s.all { Grid.row(it) == Grid.row(s[0]) }) add(Grid.row(s[0]))
-        if (s.all { Grid.col(it) == Grid.col(s[0]) }) add(9 + Grid.col(s[0]))
-    }
+    /** The row and the column that hold all of [cells], as far as there are any. */
+    private fun sharedLines(cells: List<Int>): List<Int> =
+        listOf(Grid.rowUnit(cells[0]), Grid.columnUnit(cells[0])).filter { line -> cells.all { it in Grid.units[line] } }
 
     private fun claiming(): Step? {
-        for (line in 0..17) for (d in 1..9) {
+        for (line in LINES) for (d in 1..9) {
             val s = spots(line, d)
             if (s.size < 2 || s.any { Grid.box(it) != Grid.box(s[0]) }) continue
-            val b = 18 + Grid.box(s[0])
+            val b = Grid.boxUnit(s[0])
             val e = removals(Grid.units[b].filter { it !in s }, d)
             if (e.isNotEmpty()) return Step(CLAIMING, s, listOf(d), listOf(line, b), eliminations = e)
         }
@@ -182,12 +161,12 @@ class Solver(values: IntArray, candidates: IntArray = Grid.candidates(values)) {
         for (u in Grid.units.indices) {
             val open = Grid.units[u].filter { cand[it] != 0 }
             if (open.size <= n) continue
-            for (set in combinations(open.filter { Integer.bitCount(cand[it]) in 2..n }, n)) {
+            for (set in combinations(open.filter { cand[it].countOneBits() in 2..n }, n)) {
                 val mask = set.fold(0) { m, c -> m or cand[c] }
-                if (Integer.bitCount(mask) != n) continue
+                if (mask.countOneBits() != n) continue
                 // A set inside both a line and a box clears both.
                 val shared = Grid.units.indices.filter { v -> set.all { it in Grid.units[v] } }
-                val others = shared.flatMap { Grid.units[it].toList() }.distinct() - set.toSet()
+                val others = Grid.cellsIn(shared) - set.toSet()
                 val e = Grid.digits(mask).flatMap { removals(others, it) }
                 if (e.isNotEmpty()) return Step(t, set, Grid.digits(mask), listOf(u), eliminations = e)
             }
@@ -210,8 +189,8 @@ class Solver(values: IntArray, candidates: IntArray = Grid.candidates(values)) {
 
     private fun fish(n: Int, t: Technique): Step? {
         for (d in 1..9) for (byRow in listOf(true, false)) {
-            val base = if (byRow) 0..8 else 9..17
-            val cross = { c: Int -> if (byRow) 9 + Grid.col(c) else Grid.row(c) }
+            val base = if (byRow) Grid.ROWS else Grid.COLUMNS
+            val cross = { c: Int -> if (byRow) Grid.columnUnit(c) else Grid.rowUnit(c) }
             for (set in combinations(base.filter { spots(it, d).size in 2..n }, n)) {
                 val cells = set.flatMap { spots(it, d) }
                 val cover = cells.map(cross).distinct().sorted()
@@ -225,7 +204,7 @@ class Solver(values: IntArray, candidates: IntArray = Grid.candidates(values)) {
 
     private fun skyscraper(): Step? {
         for (d in 1..9) for (byRow in listOf(true, false)) {
-            val base = (if (byRow) 0..8 else 9..17).filter { spots(it, d).size == 2 }
+            val base = (if (byRow) Grid.ROWS else Grid.COLUMNS).filter { spots(it, d).size == 2 }
             for ((u1, u2) in combinations(base, 2)) {
                 val a = spots(u1, d)
                 val b = spots(u2, d)
@@ -245,12 +224,12 @@ class Solver(values: IntArray, candidates: IntArray = Grid.candidates(values)) {
     }
 
     private fun xyWing(): Step? {
-        val pairs = (0..80).filter { Integer.bitCount(cand[it]) == 2 }
+        val pairs = twoCandidateCells()
         for (p in pairs) {
-            val near = pairs.filter { Grid.sees(it, p) && Integer.bitCount(cand[it] and cand[p]) == 1 }
+            val near = pairs.filter { Grid.sees(it, p) && (cand[it] and cand[p]).countOneBits() == 1 }
             for ((a, b) in combinations(near, 2)) {
                 val z = cand[a] and cand[b] and cand[p].inv()
-                if (Integer.bitCount(z) != 1 || cand[a] and cand[p] == cand[b] and cand[p]) continue
+                if (z.countOneBits() != 1 || cand[a] and cand[p] == cand[b] and cand[p]) continue
                 val d = Grid.lowestDigit(z)
                 val e = seenByAll(listOf(a, b), d, listOf(a, b, p))
                 if (e.isNotEmpty()) return Step(XY_WING, listOf(p, a, b), listOf(d), eliminations = e)
@@ -270,7 +249,7 @@ class Solver(values: IntArray, candidates: IntArray = Grid.candidates(values)) {
                 }
             }
             val color = IntArray(81)
-            for (start in 0..80) {
+            for (start in Grid.CELLS) {
                 if (links[start].isEmpty() || color[start] != 0) continue
                 val members = mutableListOf(start)
                 color[start] = 1
@@ -291,7 +270,7 @@ class Solver(values: IntArray, candidates: IntArray = Grid.candidates(values)) {
                     }
                 }
                 val e = removals(
-                    (0..80).filter { c -> c !in members && a.any { Grid.sees(it, c) } && b.any { Grid.sees(it, c) } }, d,
+                    Grid.CELLS.filter { c -> c !in members && a.any { Grid.sees(it, c) } && b.any { Grid.sees(it, c) } }, d,
                 )
                 if (e.isNotEmpty()) return Step(COLORING, a, listOf(d), otherCells = b, eliminations = e)
             }
@@ -301,16 +280,16 @@ class Solver(values: IntArray, candidates: IntArray = Grid.candidates(values)) {
 
     /** Shortest chain first, so that explanations stay as short as they can be. */
     private fun xyChain(): Step? {
-        val pairs = (0..80).filter { Integer.bitCount(cand[it]) == 2 }
-        var frontier = pairs.flatMap { c -> Grid.digits(cand[c]).map { Chain(listOf(c), it, Grid.lowestDigit(cand[c] and bit(it).inv())) } }
+        val pairs = twoCandidateCells()
+        var frontier = pairs.flatMap { c -> Grid.digits(cand[c]).map { Chain(listOf(c), it, otherDigit(c, it)) } }
         val seen = HashSet<Int>()
-        repeat(9) {
+        repeat(MAX_CHAIN_LINKS) {
             val nextFrontier = mutableListOf<Chain>()
             for (chain in frontier) {
                 val end = chain.cells.last()
                 for (n in pairs) {
                     if (n in chain.cells || !Grid.sees(end, n) || !has(n, chain.out)) continue
-                    val out = Grid.lowestDigit(cand[n] and bit(chain.out).inv())
+                    val out = otherDigit(n, chain.out)
                     val key = ((chain.cells[0] * 9 + chain.start - 1) * 81 + n) * 9 + out - 1
                     if (!seen.add(key)) continue
                     val longer = Chain(chain.cells + n, chain.start, out)
@@ -326,9 +305,20 @@ class Solver(values: IntArray, candidates: IntArray = Grid.candidates(values)) {
         return null
     }
 
+    private fun twoCandidateCells() = Grid.CELLS.filter { cand[it].countOneBits() == 2 }
+
+    /** The candidate left in a cell with two, once [digit] is gone. */
+    private fun otherDigit(cell: Int, digit: Int) = Grid.lowestDigit(cand[cell] and bit(digit).inv())
+
+    /** If the first of [cells] is not [start], the last one must be [out]. */
     private class Chain(val cells: List<Int>, val start: Int, val out: Int)
 
     companion object {
+        private const val MAX_CHAIN_LINKS = 9
+
+        /** Rows and columns. */
+        private val LINES = Grid.ROWS.first..Grid.COLUMNS.last
+
         fun <T> combinations(items: List<T>, n: Int): List<List<T>> = when {
             n == 0 -> listOf(emptyList())
             items.size < n -> emptyList()

@@ -57,4 +57,21 @@ data class Step(
     val eliminations: List<Elimination> = emptyList(),
 ) {
     val isPlacement get() = placeCell >= 0
+
+    /** The units to search to find the pattern, without the ones that only matter for the conclusion. */
+    val searchUnits: List<Int>
+        get() = when (technique) {
+            Technique.POINTING, Technique.CLAIMING -> units.take(1)
+            Technique.X_WING, Technique.SWORDFISH -> units.take(units.size / 2)
+            else -> units
+        }
+
+    /** The units the pattern clears. Empty when they are the same ones that were searched. */
+    val coverUnits get() = units.drop(searchUnits.size)
+
+    companion object {
+        /** A step that fills [cell]. [unit] is the row, column or box that shows it, if one does. */
+        fun place(technique: Technique, cell: Int, digit: Int, unit: Int? = null) =
+            Step(technique, listOf(cell), listOf(digit), listOfNotNull(unit), placeCell = cell, placeDigit = digit)
+    }
 }

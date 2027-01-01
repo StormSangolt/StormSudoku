@@ -8,6 +8,8 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
@@ -184,6 +186,26 @@ class AppTest {
         tap(R.string.tips)
         tap(R.string.tip_check)
         ui.onNodeWithText(text(R.string.check_clean)).assertExists()
+    }
+
+    @Test
+    fun `a tip costs again after starting over`() {
+        val slot = Level.EASY.name
+        ui.runOnIdle {
+            model.play(slot)
+            repeat(2) { model.tip(slot, EventKind.NUDGE, null) }
+            assertEquals(1, game(slot).tipCount)
+            model.restart(slot)
+            assertEquals(0, game(slot).tipCount)
+            model.tip(slot, EventKind.NUDGE, null)
+            assertEquals(1, game(slot).tipCount)
+        }
+    }
+
+    @Test
+    fun `the notes key says whether it is on`() {
+        ui.runOnIdle { model.play(Level.EASY.name) }
+        ui.onNodeWithText(text(R.string.notes)).assertIsOff().performClick().assertIsOn()
     }
 
     @Test

@@ -23,7 +23,7 @@ object BruteForce {
         var valid = true
 
         init {
-            for (c in 0..80) if (v[c] != 0) {
+            for (c in Grid.CELLS) if (v[c] != 0) {
                 val b = Grid.bit(v[c])
                 if ((rows[Grid.row(c)] or cols[Grid.col(c)] or boxes[Grid.box(c)]) and b != 0) valid = false
                 toggle(c, b)
@@ -41,9 +41,9 @@ object BruteForce {
             var best = -1
             var bestMask = 0
             var bestCount = 10
-            for (c in 0..80) if (v[c] == 0) {
+            for (c in Grid.CELLS) if (v[c] == 0) {
                 val m = Grid.ALL and (rows[Grid.row(c)] or cols[Grid.col(c)] or boxes[Grid.box(c)]).inv()
-                val n = Integer.bitCount(m)
+                val n = m.countOneBits()
                 if (n < bestCount) {
                     best = c; bestMask = m; bestCount = n
                     if (n <= 1) break

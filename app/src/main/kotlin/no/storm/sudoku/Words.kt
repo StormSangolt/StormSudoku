@@ -5,11 +5,12 @@ import androidx.annotation.StringRes
 import no.storm.sudoku.engine.Grade
 import no.storm.sudoku.engine.Grid
 import no.storm.sudoku.engine.Level
+import no.storm.sudoku.engine.Placement
 import no.storm.sudoku.engine.Step
 import no.storm.sudoku.engine.Technique
 import no.storm.sudoku.engine.Technique.*
 
-/** Turns engine results into sentences. */
+// Turns engine results into sentences.
 
 fun time(millis: Long): String {
     val s = millis / 1000
@@ -77,23 +78,27 @@ val Technique.lesson
         XY_CHAIN -> R.string.l_xy_chain
     }
 
-fun Resources.unit(u: Int): String = when {
-    u < 9 -> getString(R.string.unit_row, u + 1)
-    u < 18 -> getString(R.string.unit_col, u - 8)
-    else -> getString(R.string.unit_box, u - 17)
+fun Resources.unit(u: Int): String = when (u) {
+    in Grid.ROWS -> getString(R.string.unit_row, u - Grid.ROWS.first + 1)
+    in Grid.COLUMNS -> getString(R.string.unit_col, u - Grid.COLUMNS.first + 1)
+    else -> getString(R.string.unit_box, u - Grid.BOXES.first + 1)
 }
 
-fun Resources.cell(c: Int): String = getString(R.string.cell_name, c / 9 + 1, c % 9 + 1)
+fun Resources.cell(c: Int): String = getString(R.string.cell_name, Grid.row(c) + 1, Grid.col(c) + 1)
 
 fun Resources.join(items: List<String>): String =
     if (items.size < 2) items.joinToString()
     else getString(R.string.join_and, items.dropLast(1).joinToString(), items.last())
 
+fun Resources.units(units: List<Int>): String = join(units.map { unit(it) })
+
+fun Resources.digits(digits: List<Int>): String = join(digits.map { it.toString() })
+
 private fun String.sentence() = replaceFirstChar { it.uppercase() }
 
 fun Resources.explain(step: Step): String {
-    val d = join(step.digits.map { it.toString() })
-    val struck = join(step.eliminations.map { it.digit }.distinct().sorted().map { it.toString() })
+    val d = digits(step.digits)
+    val struck = digits(step.eliminations.map { it.digit }.distinct().sorted())
     val u = step.units
     return when (step.technique) {
         FULL_HOUSE -> getString(R.string.e_full_house, unit(u[0]), d)
@@ -104,12 +109,7 @@ fun Resources.explain(step: Step): String {
         NAKED_TRIPLE -> getString(R.string.e_naked_triple, unit(u[0]), d)
         HIDDEN_PAIR -> getString(R.string.e_hidden_pair, unit(u[0]), d, struck)
         HIDDEN_TRIPLE -> getString(R.string.e_hidden_triple, unit(u[0]), d, struck)
-        X_WING, SWORDFISH -> {
-            val n = u.size / 2
-            getString(
-                R.string.e_fish, join(u.take(n).map { unit(it) }), d, join(u.drop(n).map { unit(it) }),
-            )
-        }
+        X_WING, SWORDFISH -> getString(R.string.e_fish, units(step.searchUnits), d, units(step.coverUnits))
         SKYSCRAPER -> getString(R.string.e_skyscraper, unit(u[0]), unit(u[1]), d, cell(step.cells[0]), cell(step.cells[1]))
         XY_WING -> getString(R.string.e_xy_wing, cell(step.cells[0]), cell(step.cells[1]), cell(step.cells[2]), d)
         COLORING -> {
@@ -120,13 +120,12 @@ fun Resources.explain(step: Step): String {
     }.sentence()
 }
 
+/** The unit a small hint points at, or null when the step is spread over the board. */
+private fun Step.nudgeUnit(): Int? = if (technique == NAKED_SINGLE) Grid.boxUnit(placeCell) else units.firstOrNull()
+
 /** Points at a place without giving the deduction away. */
 fun Resources.nudge(step: Step): String {
-    val where = when {
-        step.technique == NAKED_SINGLE -> unit(18 + Grid.box(step.placeCell))
-        step.units.isNotEmpty() -> unit(step.units[0])
-        else -> null
-    }
+    val where = step.nudgeUnit()?.let { unit(it) }
     return when {
         step.isPlacement -> getString(R.string.nudge_place, where)
         where != null -> getString(R.string.nudge_strike, where)
@@ -135,8 +134,12 @@ fun Resources.nudge(step: Step): String {
 }
 
 /** The cells that light up together with [nudge]. */
-fun nudgeCells(step: Step): Set<Int> = when {
-    step.technique == NAKED_SINGLE -> Grid.units[18 + Grid.box(step.placeCell)].toSet()
-    step.units.isNotEmpty() -> Grid.units[step.units[0]].toSet()
-    else -> emptySet()
+fun nudgeCells(step: Step): Set<Int> = Grid.cellsIn(listOfNotNull(step.nudgeUnit()))
+
+/** What a long pause was about. */
+fun Resources.stuck(p: Placement): String {
+    val technique = p.technique ?: return getString(R.string.stuck_guess, p.digit, cell(p.cell))
+    // Lower case inside a sentence, apart from the letters that are names: X-wing, XY-chain.
+    val name = getString(technique.title).lowercase().replace(Regex("^xy?(?=-)")) { it.value.uppercase() }
+    return getString(R.string.stuck_line, p.digit, cell(p.cell), name)
 }

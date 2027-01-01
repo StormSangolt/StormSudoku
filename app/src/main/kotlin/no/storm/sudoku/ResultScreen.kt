@@ -1,30 +1,25 @@
 package no.storm.sudoku
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.windowInsetsTopHeight
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.produceState
@@ -37,8 +32,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -48,16 +41,16 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.unit.dp
+import kotlin.math.sqrt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import no.storm.sudoku.engine.Analyst
 import no.storm.sudoku.engine.EventKind
 import no.storm.sudoku.engine.Fluency
 import no.storm.sudoku.engine.Game
-import no.storm.sudoku.engine.Placement
+import no.storm.sudoku.engine.Grid
 import no.storm.sudoku.engine.Report
 import no.storm.sudoku.engine.Scoring
-import kotlin.math.sqrt
 
 @Composable
 fun ResultScreen(model: AppModel, id: String, fresh: Boolean) {
@@ -79,48 +72,52 @@ fun ResultScreen(model: AppModel, id: String, fresh: Boolean) {
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            val r = report
-            // The weather of the round: a clean one is still air, a rough one a storm.
-            val summary = remember(id) { Analyst.summary(game, 0) }
+            // The report takes a moment to work out; the score is there at once.
+            val score = remember(id) { Scoring.total(game) }
+            val grade = Scoring.grade(score)
             Box(Modifier.fillMaxWidth()) {
-                Isobars({ 1.15f - summary.score / 100f }, palette.ink, Modifier.matchParentSize(), Offset(0.78f, 0.42f))
-                Column(Modifier.statusBarsPadding().widthIn(max = 620.dp).fillMaxWidth()) {
+                // The weather of the round: a clean one is still air, a rough one a storm.
+                Isobars({ 1.15f - score / 100f }, palette.ink, Modifier.matchParentSize(), Offset(0.78f, 0.42f))
+                Column(Modifier.statusBarsPadding().widthIn(max = PAGE_WIDTH).fillMaxWidth()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         BackArrow(palette.ink, model::back)
                         Label(stringResource(game.level.title), Type.title, color = palette.ink)
                     }
                     Row(Modifier.padding(start = 16.dp, end = 20.dp, top = 24.dp, bottom = 12.dp), verticalAlignment = Alignment.Bottom) {
-                        Label(Scoring.grade(summary.score).name, Type.huge, color = palette.ink)
+                        Label(grade.name, Type.huge, color = palette.ink)
                         Column(Modifier.padding(start = 18.dp, bottom = 10.dp)) {
-                            Label(stringResource(Scoring.grade(summary.score).verdict), Type.title, color = palette.ink)
-                            Label(stringResource(R.string.points_of, summary.score), Type.body, color = palette.ink)
+                            Label(stringResource(grade.verdict), Type.title, color = palette.ink)
+                            Label(stringResource(R.string.points_of, score), Type.body, color = palette.ink)
                             Label(time(game.elapsed), Type.body, color = palette.ink)
                         }
                     }
                 }
             }
-            if (r != null) Column(Modifier.widthIn(max = 620.dp).fillMaxWidth()) {
-                Verdict(model, game, r)
-                PointsRow(r, game)
-                Heading(R.string.replay)
-                Label(
-                    stringResource(R.string.replay_text), Type.small,
-                    Modifier.padding(horizontal = 20.dp).padding(bottom = 10.dp), palette.muted,
-                )
-                Replay(game, r, accent, at) { at = it }
-                Stuck(game, r) { at = it }
-                Techniques(model, r)
+            report?.let { r ->
+                Column(Modifier.widthIn(max = PAGE_WIDTH).fillMaxWidth()) {
+                    Verdict(model, game, r)
+                    PointsRow(r, game)
+                    Heading(R.string.replay)
+                    Label(
+                        stringResource(R.string.replay_text), Type.small,
+                        Modifier.padding(horizontal = 20.dp).padding(bottom = 10.dp), palette.muted,
+                    )
+                    Replay(game, r, at) { at = it }
+                    Stuck(game, r) { at = it }
+                    Techniques(model, r)
+                }
             }
         }
-        Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(if (fresh) 8.dp else 0.dp), Arrangement.spacedBy(8.dp)) {
-            if (fresh) {
-                Block(stringResource(R.string.home), Modifier.weight(1f), onClick = model::home)
-                val next = model.suggested
-                Block(
-                    stringResource(R.string.next_board, stringResource(next.title)),
-                    Modifier.weight(1.6f), accent.fill, accent.ink,
-                ) { model.playAgain(next) }
-            }
+        if (!fresh) Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
+        else Row(
+            Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(8.dp), Arrangement.spacedBy(8.dp),
+        ) {
+            val next = model.suggested
+            Block(stringResource(R.string.home), Modifier.weight(1f), onClick = model::home)
+            Block(
+                stringResource(R.string.next_board, stringResource(next.title)),
+                Modifier.weight(1.6f), accent.fill, accent.ink,
+            ) { model.playAgain(next) }
         }
     }
 }
@@ -162,7 +159,7 @@ private fun Verdict(model: AppModel, game: Game, r: Report) {
 
 @Composable
 private fun PointsRow(r: Report, game: Game) {
-    val tips = game.events.count { it.kind.isTip }
+    val tips = game.tipCount
     Row(Modifier.fillMaxWidth().padding(20.dp), Arrangement.spacedBy(16.dp)) {
         val m = Modifier.weight(1f)
         Points(R.string.p_time, r.timePoints, Scoring.MAX_TIME, time(game.elapsed), m)
@@ -193,7 +190,7 @@ private fun Points(title: Int, got: Int, of: Int, detail: String, modifier: Modi
 
 /** Scrub through the round. Cells darken with the time they took; the strip shows every pause. */
 @Composable
-private fun Replay(game: Game, r: Report, accent: Accent, at: Float, onScrub: (Float) -> Unit) {
+private fun Replay(game: Game, r: Report, at: Float, onScrub: (Float) -> Unit) {
     val palette = LocalPalette.current
     val res = LocalResources.current
     val total = game.elapsed.coerceAtLeast(1)
@@ -204,17 +201,17 @@ private fun Replay(game: Game, r: Report, accent: Accent, at: Float, onScrub: (F
         game.givens.toMutableList().also { v -> for (e in events) if (e.t <= now) v[e.cell] = e.digit }
     }
     val heat = remember(now, r) {
-        FloatArray(81) { -1f }.also { h ->
+        MutableList(81) { -1f }.also { h ->
             for (p in r.placements) if (p.t <= now) h[p.cell] = sqrt(p.think.toFloat() / longest)
         }
     }
     val latest = r.placements.lastOrNull { it.t <= now }
     BoardView(
         BoardLook(
-            values, game.givens, (0..80).filter { values[it] != 0 && values[it] != game.solution[it] }.toSet(), heat = heat,
+            values, game.givens, Grid.CELLS.filter { values[it] != 0 && values[it] != game.solution[it] }.toSet(), heat = heat,
             flagged = if (at < 1f && latest != null) setOf(latest.cell) else emptySet(),
         ),
-        accent, Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp),
     )
     val position = stringResource(R.string.replay_position, time(now))
     Canvas(
@@ -224,13 +221,7 @@ private fun Replay(game: Game, r: Report, accent: Accent, at: Float, onScrub: (F
                 progressBarRangeInfo = ProgressBarRangeInfo(at, 0f..1f)
                 setProgress { onScrub(it.coerceIn(0f, 1f)); true }
             }
-            .pointerInput(Unit) { detectTapGestures { onScrub((it.x / size.width).coerceIn(0f, 1f)) } }
-            .pointerInput(Unit) {
-                detectHorizontalDragGestures { change, _ ->
-                    change.consume()
-                    onScrub((change.position.x / size.width).coerceIn(0f, 1f))
-                }
-            },
+            .scrub(Unit, onScrub),
     ) {
         // A pause climbs until the digit is placed, so width and height both show how long it was.
         val base = size.height - 14.dp.toPx()
@@ -248,7 +239,7 @@ private fun Replay(game: Game, r: Report, accent: Accent, at: Float, onScrub: (F
             close()
         }
         drawPath(peaks, palette.line)
-        clipRect(right = seen) { drawPath(peaks, accent.fill) }
+        clipRect(right = seen) { drawPath(peaks, palette.accent.fill) }
         drawLine(palette.line, Offset(0f, base), Offset(size.width, base), 1.dp.toPx())
         for (e in game.events) if (e.kind == EventKind.WRONG || e.kind.isTip) {
             val x = e.t.toFloat() / total * (size.width - 6.dp.toPx())
@@ -257,8 +248,7 @@ private fun Replay(game: Game, r: Report, accent: Accent, at: Float, onScrub: (F
             if (e.kind == EventKind.WRONG) drawLine(palette.ink, Offset(x, y + s), Offset(x + s, y), 2.5.dp.toPx(), StrokeCap.Round)
             else drawCircle(palette.ink, s / 2, Offset(x + s / 2, y + s / 2))
         }
-        val x = at * size.width
-        drawRect(palette.ink, Offset((x - 1.dp.toPx()).coerceAtMost(size.width - 2.dp.toPx()), 0f), Size(2.dp.toPx(), size.height))
+        drawRect(palette.ink, Offset((seen - 1.dp.toPx()).coerceAtMost(size.width - 2.dp.toPx()), 0f), Size(2.dp.toPx(), size.height))
     }
     val text = if (latest == null || at >= 1f) stringResource(R.string.replay_legend)
     else stringResource(R.string.replay_now, time(now), latest.digit, res.cell(latest.cell), time(latest.think))
@@ -280,7 +270,7 @@ private fun Stuck(game: Game, r: Report, onShow: (Float) -> Unit) {
     ) {
         Label(time(p.think), Type.title)
         Column(Modifier.weight(1f)) {
-            Label(LocalResources.current.stuckText(p))
+            Label(LocalResources.current.stuck(p))
             val extra = buildList {
                 if (p.mistakes > 0) add(pluralStringResource(R.plurals.mistakes, p.mistakes, p.mistakes))
                 if (p.tips.isNotEmpty()) add(pluralStringResource(R.plurals.tips_used, p.tips.size, p.tips.size))
@@ -288,11 +278,6 @@ private fun Stuck(game: Game, r: Report, onShow: (Float) -> Unit) {
             if (extra.isNotEmpty()) Label(extra.joinToString(" · "), Type.small, color = palette.muted)
         }
     }
-}
-
-private fun android.content.res.Resources.stuckText(p: Placement): String {
-    val t = p.technique ?: return getString(R.string.stuck_guess, p.digit, cell(p.cell))
-    return getString(R.string.stuck_line, p.digit, cell(p.cell), getString(t.title).lowercase().replace("x-w", "X-w").replace("xy-", "XY-"))
 }
 
 @Composable
